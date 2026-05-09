@@ -1,0 +1,5 @@
+{
+  "name": "YERLA AI",
+  "description": "Automated POD design generation system using Google AI to discover trends, generate niches, and create print-ready t-shirt graphics.",
+  "requestFramePermissions": []
+}

@@ -1,0 +1,84 @@
+
+Path                                                        Status           
+----                                                        ------           
+package-lock.json                                           Different Content
+package.json                                                Different Content
+server.ts                                                   Different Content
+routes\inspire.ts                                           Different Content
+routes\system.ts                                            Different Content
+services\db.ts                                              Different Content
+services\designService.ts                                   Different Content
+services\imagePipeline.ts                                   Different Content
+services\printifyService.ts                                 Different Content
+src\App.tsx                                                 Different Content
+src\index.css                                               Different Content
+src\constants\commercialAngles.ts                           Different Content
+src\pages\Inspire.tsx                                       Different Content
+src\services\api.ts                                         Different Content
+src\store\slices\dataSlice.ts                               Different Content
+src\store\slices\inspireSlice.ts                            Different Content
+src\store\slices\printifySlice.ts                           Different Content
+src\store\slices\types.ts                                   Different Content
+src\store\slices\uiSlice.ts                                 Different Content
+tests\run-tests.ts                                          Different Content
+.tmp_compare_selfzip\.env.example                           Extra in Target  
+.tmp_compare_selfzip\.gitignore                             Extra in Target  
+.tmp_compare_selfzip\index.html                             Extra in Target  
+.tmp_compare_selfzip\metadata.json                          Extra in Target  
+.tmp_compare_selfzip\package-lock.json                      Extra in Target  
+.tmp_compare_selfzip\package.json                           Extra in Target  
+.tmp_compare_selfzip\README.md                              Extra in Target  
+.tmp_compare_selfzip\server.ts                              Extra in Target  
+.tmp_compare_selfzip\tsconfig.json                          Extra in Target  
+.tmp_compare_selfzip\vite.config.ts                         Extra in Target  
+.tmp_compare_selfzip\routes\ideas.ts                        Extra in Target  
+.tmp_compare_selfzip\routes\keys.ts                         Extra in Target  
+.tmp_compare_selfzip\routes\keywords.ts                     Extra in Target  
+.tmp_compare_selfzip\routes\printify.ts                     Extra in Target  
+.tmp_compare_selfzip\routes\system.ts                       Extra in Target  
+.tmp_compare_selfzip\routes\trends.ts                       Extra in Target  
+.tmp_compare_selfzip\services\db.ts                         Extra in Target  
+.tmp_compare_selfzip\services\gemini.ts                     Extra in Target  
+.tmp_compare_selfzip\services\imagePipeline.ts              Extra in Target  
+.tmp_compare_selfzip\services\jobQueue.ts                   Extra in Target  
+.tmp_compare_selfzip\services\logger.ts                     Extra in Target  
+.tmp_compare_selfzip\services\printifyService.ts            Extra in Target  
+.tmp_compare_selfzip\services\researchService.ts            Extra in Target  
+.tmp_compare_selfzip\services\schema.ts                     Extra in Target  
+.tmp_compare_selfzip\services\utils.ts                      Extra in Target  
+.tmp_compare_selfzip\services\variantService.ts             Extra in Target  
+.tmp_compare_selfzip\src\App.tsx                            Extra in Target  
+.tmp_compare_selfzip\src\index.css                          Extra in Target  
+.tmp_compare_selfzip\src\main.tsx                           Extra in Target  
+.tmp_compare_selfzip\src\types.ts                           Extra in Target  
+.tmp_compare_selfzip\src\components\ModalContainer.tsx      Extra in Target  
+.tmp_compare_selfzip\src\components\RingTimer.tsx           Extra in Target  
+.tmp_compare_selfzip\src\components\Sidebar.tsx             Extra in Target  
+.tmp_compare_selfzip\src\components\TemplateEditorModal.tsx Extra in Target  
+.tmp_compare_selfzip\src\constants\styleGuide.ts            Extra in Target  
+.tmp_compare_selfzip\src\hooks\useRubberBand.ts             Extra in Target  
+.tmp_compare_selfzip\src\pages\Dashboard.tsx                Extra in Target  
+.tmp_compare_selfzip\src\pages\Gallery.tsx                  Extra in Target  
+.tmp_compare_selfzip\src\pages\Generation.tsx               Extra in Target  
+.tmp_compare_selfzip\src\pages\Keywords.tsx                 Extra in Target  
+.tmp_compare_selfzip\src\pages\Printify.tsx                 Extra in Target  
+.tmp_compare_selfzip\src\pages\Settings.tsx                 Extra in Target  
+.tmp_compare_selfzip\src\pages\Trends.tsx                   Extra in Target  
+.tmp_compare_selfzip\src\services\api.ts                    Extra in Target  
+.tmp_compare_selfzip\src\services\geminiService.ts          Extra in Target  
+.tmp_compare_selfzip\src\store\useStore.ts                  Extra in Target  
+.tmp_compare_selfzip\src\utils\fetchWithRetry.ts            Extra in Target  
+.tmp_compare_selfzip\src\utils\safeJsonParse.ts             Extra in Target  
+electron\main.ts                                            Extra in Target  
+electron\preload.ts                                         Extra in Target  
+electron-dist\main.js                                       Extra in Target  
+electron-dist\main.js.map                                   Extra in Target  
+electron-dist\preload.js                                    Extra in Target  
+electron-dist\preload.js.map                                Extra in Target  
+scripts\build-electron.mjs                                  Extra in Target  
+services\paths.ts                                           Extra in Target  
+src\electron.d.ts                                           Extra in Target  
+src\tempCodeRunnerFile.ts                                   Extra in Target  
+
+
+

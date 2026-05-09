@@ -1,0 +1,6 @@
+{
+  "identifier": "main-capability",
+  "description": "Capability for the YERLA AI main desktop window",
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:default"]
+}
