@@ -44,7 +44,49 @@ export const createInspireSlice: StateCreator<
   
   refineMask: null,
   setRefineMask: (mask) => set({ refineMask: mask }),
-  
+
+  // Sessions: list of past upload+analyze runs, latest first. Capped at 50.
+  inspireSessions: [],
+  currentSessionId: null,
+  addInspireSession: (session) => set((state) => {
+    const next = [session, ...state.inspireSessions.filter((s) => s.id !== session.id)];
+    return {
+      inspireSessions: next.slice(0, 50),
+      currentSessionId: session.id,
+    };
+  }),
+  selectInspireSession: (id) => set((state) => {
+    if (id === null) return { currentSessionId: null };
+    const session = state.inspireSessions.find((s) => s.id === id);
+    if (!session) return {};
+    // Load this session's analysis + ideas into the live editing state so the grid
+    // and analysis panel show its content. Reference base64 is NOT restored (too big
+    // for persistence) — user can re-upload if they want fresh image variations.
+    return {
+      currentSessionId: id,
+      analysis: session.analysis,
+      ideas: session.ideas,
+      userIdea: session.userIdea,
+    };
+  }),
+  removeInspireSession: (id) => set((state) => {
+    const filtered = state.inspireSessions.filter((s) => s.id !== id);
+    return {
+      inspireSessions: filtered,
+      currentSessionId: state.currentSessionId === id ? null : state.currentSessionId,
+    };
+  }),
+  // Mirror ide changes into the current session so generated images, refinements,
+  // and approvals don't get lost if the user later clicks back to this session.
+  updateCurrentSessionIdeas: (ideas) => set((state) => {
+    if (!state.currentSessionId) return {};
+    return {
+      inspireSessions: state.inspireSessions.map((s) =>
+        s.id === state.currentSessionId ? { ...s, ideas } : s,
+      ),
+    };
+  }),
+
   resetInspire: () => set({
     uploadedImage: null,
     uploadedMime: 'image/png',
@@ -96,36 +138,6 @@ export const createInspireSlice: StateCreator<
       addToast(error.message, 'error');
     } finally {
       setIsRefining(false);
-    }
-  },
-  
-  handleDeepCleanIdea: async (index) => {
-    const { addToast, setIdeas } = get();
-    const idea = get().ideas[index];
-    if (!idea || !idea.imageUrl) return;
-
-    setIdeas(prev => prev.map((item, i) => i === index ? { ...item, isGeneratingImage: true } : item));
-    
-    try {
-      const res = await fetchWithRetry('/api/inspire/deep-clean', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageUrl: idea.imageUrl })
-      });
-      
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || err.message || 'Failed to deep clean image');
-      }
-      
-      const data = await res.json();
-      setIdeas(prev => prev.map((item, i) => 
-        i === index ? { ...item, imageUrl: data.imageUrl, isGeneratingImage: false } : item
-      ));
-      addToast('Image deep cleaned successfully!', 'success');
-    } catch (error: any) {
-      setIdeas(prev => prev.map((item, i) => i === index ? { ...item, isGeneratingImage: false } : item));
-      addToast(error.message, 'error');
     }
   },
 });

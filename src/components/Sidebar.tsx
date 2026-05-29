@@ -6,6 +6,7 @@ import {
   Palette,
   RefreshCcw,
   Image as ImageIcon,
+  ImageUp,
   ExternalLink,
   Power,
   Sparkles,
@@ -80,6 +81,12 @@ export function Sidebar({ sidebarRef }: { sidebarRef: React.RefObject<HTMLElemen
             icon={<RefreshCcw size={20} />}
             label="Generation"
             timerKey="generateAllImages"
+          />
+          <SidebarItem
+            active={activeTab === 'uploads'}
+            onClick={() => setActiveTab('uploads')}
+            icon={<ImageUp size={20} />}
+            label="Uploads"
           />
           <SidebarItem
             active={activeTab === 'gallery'}
@@ -208,8 +215,8 @@ function SidebarItem({ active, onClick, icon, label, timerKey }: { active: boole
       }`}
     >
       <motion.div
-        animate={{ scale: active ? 1.1 : 1 }}
-        transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+        animate={{ scale: active ? 1.05 : 1 }}
+        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
       >
         {icon}
       </motion.div>

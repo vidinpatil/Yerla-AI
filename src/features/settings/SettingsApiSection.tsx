@@ -10,6 +10,7 @@ import {
   TriangleAlert,
   Zap,
 } from "lucide-react";
+import { ConfirmActionDialog } from "../../components/ConfirmActionDialog";
 
 type SettingsApiSectionProps = {
   newKey: any;
@@ -19,10 +20,14 @@ type SettingsApiSectionProps = {
   apiKeys: any[];
   resettingKeys: boolean;
   handleResetKeys: () => void;
-  handleClearInvalidKeys: () => Promise<void>;
+  handleClearInvalidKeys: () => void;
   testingKeyIds: Set<number>;
   handleTestKey: (id: number) => void;
   handleDeleteKey: (id: number) => void;
+  clearInvalidConfirmOpen: boolean;
+  clearingInvalid: boolean;
+  onDismissClearInvalid: () => void;
+  onConfirmClearInvalid: () => void;
 };
 
 export function SettingsApiSection({
@@ -37,10 +42,18 @@ export function SettingsApiSection({
   testingKeyIds,
   handleTestKey,
   handleDeleteKey,
+  clearInvalidConfirmOpen,
+  clearingInvalid,
+  onDismissClearInvalid,
+  onConfirmClearInvalid,
 }: SettingsApiSectionProps) {
   const safeApiKeys = Array.isArray(apiKeys) ? apiKeys : [];
+  const invalidKeyCount = safeApiKeys.filter(
+    (k) => k.label !== "Default System Key" && k.is_verified !== 1,
+  ).length;
 
   return (
+    <>
     <div className="grid grid-cols-2 gap-8">
       <div className="glass p-8 rounded-3xl space-y-6">
         <h3 className="text-xl font-bold flex items-center gap-2">
@@ -98,7 +111,7 @@ export function SettingsApiSection({
             onClick={handleAddKey}
             disabled={addingKey !== "idle"}
             whileTap={{ scale: addingKey === "idle" ? 0.96 : 1 }}
-            transition={{ type: "spring", stiffness: 500, damping: 20 }}
+            transition={{ type: "spring", stiffness: 500, damping: 30 }}
             className={`w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 ${
               addingKey === "verifying"
                 ? "bg-blue-500/20 border border-blue-500/30 text-blue-400"
@@ -132,7 +145,7 @@ export function SettingsApiSection({
                 : <><RefreshCcw size={12} className="group-hover:rotate-180 transition-transform duration-500" /> Reset All</>}
             </button>
             <button
-              onClick={() => { void handleClearInvalidKeys(); }}
+              onClick={handleClearInvalidKeys}
               className="text-[10px] font-bold uppercase tracking-widest text-red-500 hover:text-red-400 transition-colors flex items-center gap-1 group"
             >
               <Trash2 size={12} /> Clear Invalid
@@ -230,5 +243,25 @@ export function SettingsApiSection({
         </div>
       </div>
     </div>
+
+    <ConfirmActionDialog
+      isOpen={clearInvalidConfirmOpen}
+      title="Clear all invalid Gemini keys?"
+      description={
+        invalidKeyCount > 0
+          ? `${invalidKeyCount} unverified key${invalidKeyCount === 1 ? "" : "s"} will be removed from your local app. The "Default System Key" and verified keys stay.`
+          : "Removes any unverified Gemini keys from your local app. Verified keys stay."
+      }
+      icon={Trash2}
+      tone="danger"
+      confirmLabel="Yes, Clear Invalid"
+      workingLabel="Clearing..."
+      isWorking={clearingInvalid}
+      willRemove={["Unverified Gemini API keys", "Their labels and metadata"]}
+      willKeep={["Verified / working Gemini keys", "The Default System Key", "Your Printify settings"]}
+      onConfirm={onConfirmClearInvalid}
+      onCancel={onDismissClearInvalid}
+    />
+    </>
   );
 }

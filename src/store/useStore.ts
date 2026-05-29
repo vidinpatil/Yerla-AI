@@ -97,7 +97,12 @@ export const useStore = create<AppState>()(
         analysis: state.analysis,
         ideas: state.ideas,
         userIdea: state.userIdea,
-        quantity: state.quantity
+        quantity: state.quantity,
+        // Inspire Lab history: full list of past sessions (thumbnail + analysis + ideas).
+        // Capped at 50 sessions in the slice; each session is a few KB so 50 fits well
+        // within typical localStorage quotas (5-10MB).
+        inspireSessions: state.inspireSessions,
+        currentSessionId: state.currentSessionId,
       } as any),
     }
   )

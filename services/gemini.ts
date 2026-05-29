@@ -366,14 +366,25 @@ export async function callTextGemini(operation: (ai: any) => Promise<any>, retry
   }, (op, rc) => callTextGemini(op, rc, options));
 }
 
-export async function callSeoGemini(operation: (ai: any) => Promise<any>, retryCount = 0) {
+type SeoGeminiCallOptions = {
+  timeoutMs?: number;
+};
+
+export async function callSeoGemini(
+  operation: (ai: any) => Promise<any>,
+  retryCount = 0,
+  options: SeoGeminiCallOptions = {},
+) {
+  const numericTimeout = Number(options.timeoutMs);
   return callGeminiGeneric(operation, retryCount, {
     keyType: 'text',
     counterColumn: 'seo_used_today',
     delayMs: getSeoDelay(),
     label: 'SEO generation',
-    timeoutMs: SEO_GEMINI_TIMEOUT_MS,
-  }, (op, rc) => callSeoGemini(op, rc));
+    timeoutMs: Number.isFinite(numericTimeout) && numericTimeout > 0
+      ? Math.round(numericTimeout)
+      : SEO_GEMINI_TIMEOUT_MS,
+  }, (op, rc) => callSeoGemini(op, rc, options));
 }
 
 export async function callGeminiWithRotation(operation: (ai: any) => Promise<any>, retryCount = 0) {

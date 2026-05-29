@@ -106,10 +106,10 @@ export function loadOriginalImageBufferFromUrl(imageUrl: string): Buffer | null 
   }
 }
 
-// Saves the raw Gemini PNG to a sibling *_original.png so the export and
-// deep-clean paths can re-process from the source instead of compounding
-// damage on an already-processed file. Failures are non-fatal — they only
-// disable the original-recovery path for that design.
+// Saves the raw Gemini PNG to a sibling *_original.png so the export path
+// and the Yerla Background Removal Tool can re-process from the pristine source
+// instead of compounding damage on an already-processed file. Failures are
+// non-fatal — they only disable the original-recovery path for that design.
 export function saveOriginalImageNextTo(processedFilePath: string, rawBuffer: Buffer): string | null {
   if (!processedFilePath || !rawBuffer || rawBuffer.length === 0) return null;
   try {

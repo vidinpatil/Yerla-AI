@@ -351,9 +351,8 @@ export async function processImage(buffer: Buffer, options: {
     refineMask,
     // 'preserve' skips ALL background removal — used on approve so the
     // already-clean gallery image is exported faithfully (resized + metadata
-    // only). Aggressive cleanup remains available via the gallery deep-clean
-    // button which uses 'precision' on the pristine source. A refineMask still
-    // forces precision mode because the mask explicitly requests new cleanup.
+    // only). A refineMask forces precision mode because the mask explicitly
+    // requests new cleanup of a user-marked region.
     cleanupMode = refineMask ? 'precision' : 'legacy'
   } = options;
 
@@ -475,7 +474,7 @@ export async function processImage(buffer: Buffer, options: {
   const tolerance = brightness > 200 ? 18 : 12;
   const legacyThreshold = brightness > 200 ? 244 : 228;
 
-  // ── Step 2: Triple-Engine Precision Background Removal ──────────────────
+  // ── Step 2: Precision Background Removal ────────────────────────────────
   const processedBuffer = await image
     .ensureAlpha()
     .raw()

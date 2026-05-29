@@ -1,9 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
-import { Download, ExternalLink, ImageOff, LoaderCircle, Paintbrush, RefreshCcw, ShieldAlert, WandSparkles } from 'lucide-react';
+import { Download, ExternalLink, ImageOff, LoaderCircle, Paintbrush, RefreshCcw, ShieldAlert, Trash2, WandSparkles } from 'lucide-react';
 import { styleNames } from '../../constants/styleGuide';
-import { getGalleryDetailImageState, previewSurfaceStyle } from './galleryHelpers';
+import { getGalleryDetailImageState, getPreviewSurfaceStyle, type GalleryPreviewSurfaceMode } from './galleryHelpers';
 
 type GalleryDetailModalProps = {
   selectedDesign: any;
@@ -19,6 +19,13 @@ type GalleryDetailModalProps = {
   onOpenBackgroundEditor: () => void;
   onOpenPublish: () => void;
   onGenerateSaferVariant: () => void;
+  // Now opens the in-app GalleryDeleteConfirmDialog instead of immediately deleting.
+  // The actual destructive call lives in confirmDeleteSelectedDesign and only fires
+  // after the user clicks "Yes, Delete" inside the styled dialog.
+  onDeleteDesign: () => void;
+  isDeleting: boolean;
+  previewSurfaceMode: GalleryPreviewSurfaceMode;
+  onPreviewSurfaceModeChange: (mode: GalleryPreviewSurfaceMode) => void;
 };
 
 export function GalleryDetailModal({
@@ -35,6 +42,10 @@ export function GalleryDetailModal({
   onOpenBackgroundEditor,
   onOpenPublish,
   onGenerateSaferVariant,
+  onDeleteDesign,
+  isDeleting,
+  previewSurfaceMode,
+  onPreviewSurfaceModeChange,
 }: GalleryDetailModalProps) {
   if (!selectedDesign) return null;
   if (typeof document === 'undefined') return null;
@@ -52,7 +63,30 @@ export function GalleryDetailModal({
         className="glass max-w-4xl w-full max-h-[90vh] overflow-hidden rounded-3xl flex flex-col md:flex-row"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="md:w-1/2 bg-white p-8 flex items-center justify-center" style={previewSurfaceStyle}>
+        <div className="md:w-1/2 p-8 flex items-center justify-center relative" style={getPreviewSurfaceStyle(previewSurfaceMode)}>
+          <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-full border border-black/10 bg-black/40 p-1 backdrop-blur-sm">
+            {([
+              ["light", "L"],
+              ["grey", "G"],
+              ["dark", "D"],
+              ["white", "W"],
+              ["black", "B"],
+            ] as const).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => onPreviewSurfaceModeChange(mode)}
+                className={`h-6 min-w-6 rounded-full px-1.5 text-[10px] font-bold transition ${
+                  previewSurfaceMode === mode
+                    ? "bg-white text-black"
+                    : "text-zinc-200 hover:bg-white/10"
+                }`}
+                title={`Preview on ${mode} surface`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           {imageState.showImage ? (
             <img
               src={selectedDesign.image_url || ''}
@@ -88,9 +122,21 @@ export function GalleryDetailModal({
                 </div>
               )}
             </div>
-            <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors">
-              <RefreshCcw size={20} className="rotate-45" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onDeleteDesign}
+                disabled={isDeleting}
+                title="Delete this design from your gallery (also removes the image file and any local publish history)"
+                aria-label="Delete design"
+                className="p-2 rounded-full transition-colors text-zinc-400 hover:text-red-300 hover:bg-red-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isDeleting ? <LoaderCircle size={18} className="animate-spin" /> : <Trash2 size={18} />}
+              </button>
+              <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-full transition-colors" aria-label="Close">
+                <RefreshCcw size={20} className="rotate-45" />
+              </button>
+            </div>
           </div>
 
           <div className="space-y-4 flex-1 overflow-y-auto pr-2 custom-scrollbar">
@@ -205,11 +251,11 @@ export function GalleryDetailModal({
             <button
               onClick={onOpenBackgroundEditor}
               disabled={processingIds.has(selectedDesign.id) || !imageState.canOpenBackgroundEditor}
-              className="px-4 py-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 font-bold rounded-xl border border-amber-500/20 transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Open Manual Background Editor"
+              className="px-4 py-3 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 font-bold rounded-xl border border-purple-500/25 transition-colors flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Open Yerla Background Removal Tool"
             >
               {processingIds.has(selectedDesign.id) ? <LoaderCircle className="animate-spin" size={18} /> : <Paintbrush size={18} />}
-              Manual Background Editor
+              Yerla Background Removal Tool
             </button>
             <button
               onClick={onOpenPublish}

@@ -8,8 +8,18 @@ import { getStoredPromptMode, setStoredPromptMode } from "../services/design/pro
 import { PROMPT_MODES } from "../src/constants/promptModes.ts";
 import { getStoredImageModel, setStoredImageModel } from "../services/imageModel.ts";
 import { GEMINI_IMAGE_MODEL_OPTIONS } from "../src/constants/geminiModels.ts";
+import {
+  DEFAULT_SEO_TEXT_MODELS,
+  DEFAULT_SEO_VISION_MODELS,
+  getStoredSeoTextModels,
+  getStoredSeoVisionModels,
+  normalizeSeoModelList,
+  setStoredSeoTextModels,
+  setStoredSeoVisionModels,
+} from "../services/seoModels.ts";
+import { invalidateSeoPreviewCache } from "../services/printify/seoPreviewCache.ts";
 import { getPipelineTelemetrySummary } from "../services/pipelineTelemetry.ts";
-import { uploadsDir, approvedDesignsDir } from "../services/paths.ts";
+import { appRootDir, dataRootDir, distDir, uploadsDir, approvedDesignsDir } from "../services/paths.ts";
 import fs from "fs";
 import path from "path";
 import { emitDataUpdate } from "../services/dataEvents.ts";
@@ -27,6 +37,8 @@ import {
 const router = Router();
 const MAX_AI_ACCESS_RATE_LIMIT_PER_MIN = 10000;
 const exportsDir = approvedDesignsDir;
+const LOCAL_BACKGROUND_REMOVAL_URL = "http://127.0.0.1:8787/remove-background";
+const LOCAL_BACKGROUND_REMOVAL_TIMEOUT_MS = 120_000;
 
 export {
   BACKUP_APP_NAME,
@@ -80,6 +92,74 @@ router.post("/settings/image-model", (req, res) => {
   const savedModel = setStoredImageModel(model);
   log("info", "SETTINGS", `Image generation model set to: ${savedModel}`);
   res.json({ success: true, model: savedModel, options: GEMINI_IMAGE_MODEL_OPTIONS });
+});
+
+// ── SEO model lists ──────────────────────────────────────────────────────────
+// Position 0 of each list = the "default" the user picked (runs first). The rest
+// are fallbacks tried in order on actual failure. The quality gate is identical
+// across attempts, so reorder/add/remove never compromises output quality.
+router.get("/settings/seo-models", (_req, res) => {
+  res.json({
+    text: getStoredSeoTextModels(),
+    vision: getStoredSeoVisionModels(),
+    defaults: {
+      text: [...DEFAULT_SEO_TEXT_MODELS],
+      vision: [...DEFAULT_SEO_VISION_MODELS],
+    },
+  });
+});
+
+router.post("/settings/seo-models", (req, res) => {
+  const textInput = req.body?.text;
+  const visionInput = req.body?.vision;
+  if (textInput === undefined && visionInput === undefined) {
+    return res.status(400).json({ error: "Provide at least one of `text` or `vision` arrays." });
+  }
+
+  let savedText = getStoredSeoTextModels();
+  let savedVision = getStoredSeoVisionModels();
+  let changedAny = false;
+
+  if (textInput !== undefined) {
+    const normalized = normalizeSeoModelList(textInput);
+    if (normalized.length === 0) {
+      return res.status(400).json({ error: "`text` must contain at least one valid model id." });
+    }
+    savedText = setStoredSeoTextModels(normalized);
+    log("info", "SETTINGS", `SEO text model list set to: ${savedText.join(", ")}`);
+    changedAny = true;
+  }
+
+  if (visionInput !== undefined) {
+    const normalized = normalizeSeoModelList(visionInput);
+    if (normalized.length === 0) {
+      return res.status(400).json({ error: "`vision` must contain at least one valid model id." });
+    }
+    savedVision = setStoredSeoVisionModels(normalized);
+    log("info", "SETTINGS", `SEO vision model list set to: ${savedVision.join(", ")}`);
+    changedAny = true;
+  }
+
+  // Wipe the in-memory SEO preview cache so the next preview re-runs against the
+  // freshly-saved model order. Without this, the user could reorder models and
+  // still get the old draft from a previous model run for up to 5 minutes
+  // (cache TTL). The cache key is (designId, templateId, storeId, marketplace)
+  // and intentionally does NOT include the model list — clearing on settings
+  // change is the cheaper, more reliable correctness path than versioning every
+  // key with a model-list hash.
+  if (changedAny) {
+    invalidateSeoPreviewCache();
+    log("info", "SETTINGS", "Cleared SEO preview cache after model list update.");
+  }
+
+  res.json({
+    text: savedText,
+    vision: savedVision,
+    defaults: {
+      text: [...DEFAULT_SEO_TEXT_MODELS],
+      vision: [...DEFAULT_SEO_VISION_MODELS],
+    },
+  });
 });
 
 function normalizeAiScopes(value: any) {
@@ -171,6 +251,67 @@ router.delete("/logs", (_req, res) => {
   res.json({ success: true });
 });
 
+async function readRawRequestBody(req: any, limitBytes = 60 * 1024 * 1024) {
+  const chunks: Buffer[] = [];
+  let total = 0;
+
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    total += buffer.length;
+    if (total > limitBytes) {
+      throw new Error("Image payload is too large for local background removal.");
+    }
+    chunks.push(buffer);
+  }
+
+  return Buffer.concat(chunks);
+}
+
+router.post("/background/remove-local", async (req, res) => {
+  const contentType = String(req.headers["content-type"] || "");
+  if (!contentType.toLowerCase().includes("multipart/form-data")) {
+    return res.status(400).json({ error: "Expected multipart/form-data image upload." });
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), LOCAL_BACKGROUND_REMOVAL_TIMEOUT_MS);
+
+  try {
+    const body = await readRawRequestBody(req);
+    const response = await fetch(LOCAL_BACKGROUND_REMOVAL_URL, {
+      method: "POST",
+      headers: {
+        "content-type": contentType,
+      },
+      body,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      return res.status(502).json({
+        error: "Local background removal server failed to process the image.",
+        status: response.status,
+        detail: detail.slice(0, 500),
+      });
+    }
+
+    const result = Buffer.from(await response.arrayBuffer());
+    res.type(response.headers.get("content-type") || "image/png");
+    return res.send(result);
+  } catch (error: any) {
+    const timedOut = error?.name === "AbortError";
+    return res.status(timedOut ? 504 : 502).json({
+      error: timedOut
+        ? "Local background removal server timed out."
+        : "Local background removal server is not available.",
+      detail: error?.message || String(error),
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+
 router.get("/health", (_req, res) => {
   try {
     const usableKeys = (db.prepare(`
@@ -197,6 +338,18 @@ router.get("/health", (_req, res) => {
       pendingBatchJobs,
       failedPrintifyJobs: failedJobs,
       envGeminiKey: geminiKey,
+      runtime: {
+        mode: process.env.YERLA_TAURI === "1" ? "tauri" : process.env.NODE_ENV === "production" ? "production" : "development",
+        appRoot: appRootDir,
+        dataRoot: dataRootDir,
+        distDir,
+        backgroundRemoval: {
+          browserEngine: "imgly",
+          browserAssets: "remote-or-configured-public-path",
+          localServerUrl: LOCAL_BACKGROUND_REMOVAL_URL,
+          localServerTimeoutMs: LOCAL_BACKGROUND_REMOVAL_TIMEOUT_MS,
+        },
+      },
     });
   } catch (e: any) {
     res.status(500).json({ status: "error", error: e.message });
@@ -346,13 +499,36 @@ router.post("/system/full-reset", async (req, res) => {
   }
 });
 
-router.post("/system/reset", (_req, res) => {
+router.post("/system/reset", async (_req, res) => {
   try {
-    performPartialSystemReset();
-    console.log("Power Refresh completed: database cleared and generated directories removed.");
-    res.json({ success: true });
+    await performPartialSystemReset();
+    log("warn", "SYSTEM", "Power Refresh completed: research/design data, logs, media cache cleared; Printify shop + templates + keys preserved.");
+    res.json({
+      success: true,
+      cleared: [
+        "trends",
+        "keywords",
+        "designs",
+        "publish_job_history",
+        "research_cache",
+        "batch_image_jobs",
+        "generated_image_files",
+        "thumbnail_cache",
+        "log_buffer",
+      ],
+      preserved: [
+        "gemini_api_keys",
+        "yerla_api_keys",
+        "printify_api_key",
+        "printify_shop_id",
+        "printify_templates",
+        "app_settings",
+        "speed_mode",
+        "quota_usage",
+      ],
+    });
   } catch (error: any) {
-    console.error("System reset error:", error);
+    log("error", "SYSTEM", `Power Refresh failed: ${error.message}`);
     res.status(500).json({ error: error.message });
   }
 });

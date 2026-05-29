@@ -1,6 +1,6 @@
 [package]
 name = "yerla_ai_tauri"
-version = "3.7.3"
+version = "4.7.0"
 description = "YERLA AI Tauri desktop shell"
 authors = ["Rohan"]
 edition = "2021"

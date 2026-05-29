@@ -1,5 +1,10 @@
-import { parseTrendMerchBrief } from "../merchBrief.ts";
 import { safeJsonParse } from "../utils.ts";
+import {
+  chooseSeoSourceText,
+  chooseStrongSeoSourceText,
+  isWeakSeoMarketplacePhrase,
+  sanitizeSeoSourceText,
+} from "./seoContext.ts";
 
 export type SeoListingMemoryRow = {
   title?: string | null;
@@ -36,6 +41,27 @@ type BuildSeoIntentPackParams = {
   productTypeLabel: string;
   signalBreakdown?: any;
   recentMemory?: SeoListingMemory;
+  designFacts?: {
+    visibleText?: string;
+    visionVisibleText?: string;
+    visualDescription?: string;
+    creativeDirection?: string;
+    compositionLayout?: string;
+    style?: string;
+    visionStyle?: string;
+    visionColors?: string[];
+    visionBuyerSignal?: string;
+    buyerTruth?: string;
+    humorMechanism?: string;
+    purchaseReason?: string;
+    niche?: string;
+    buyerPersona?: string;
+    buyerHook?: string;
+    visionAudience?: string;
+    visionGiftRecipient?: string;
+    visionToneHook?: string;
+    visionSearchPhrases?: string[];
+  } | null;
 };
 
 function normalizeText(value: unknown) {
@@ -104,6 +130,16 @@ function extractSignalPhrases(signalBreakdown: any) {
   return normalizeList(
     Object.values(parsed).map((value) => clipToWordBoundary(normalizeText(value), 110)),
     4,
+  );
+}
+
+function keepStrongPhrases(values: unknown[], limit = 8) {
+  return normalizeList(
+    values.filter((value) => {
+      const text = normalizeText(value);
+      return text && !isWeakSeoMarketplacePhrase(text);
+    }),
+    limit,
   );
 }
 
@@ -180,65 +216,117 @@ export function buildSeoIntentPack({
   productTypeLabel,
   signalBreakdown,
   recentMemory = {},
+  designFacts = null,
 }: BuildSeoIntentPackParams): SeoIntentPack {
-  const trendBrief = parseTrendMerchBrief(designData?.merch_brief_json);
-  const keywordBrief = parseTrendMerchBrief(designData?.trend_merch_brief_json);
-  const merchBrief = keywordBrief || trendBrief;
-
-  const slogan = normalizeText(designData?.idea);
-  const keywordPhrase = normalizeText(designData?.keyword_phrase);
-  const nicheBranch = normalizeText(designData?.niche_branch || designData?.keyword_niche_branch || keywordPhrase);
-  const trendTopic = normalizeText(designData?.trend_topic);
+  const slogan = chooseSeoSourceText([
+    designFacts?.visionVisibleText,
+    designFacts?.visibleText,
+  ], 90);
+  const keywordPhrase = chooseStrongSeoSourceText([
+    ...(Array.isArray(designFacts?.visionSearchPhrases) ? designFacts.visionSearchPhrases : []),
+    designFacts?.visionToneHook,
+    designFacts?.visionBuyerSignal,
+    designFacts?.visionAudience,
+    designFacts?.visualDescription,
+  ], 90);
+  const nicheBranch = chooseStrongSeoSourceText([
+    keywordPhrase,
+    ...(Array.isArray(designFacts?.visionSearchPhrases) ? designFacts.visionSearchPhrases : []),
+    designFacts?.visionToneHook,
+    designFacts?.visionBuyerSignal,
+    designFacts?.visionAudience,
+    designFacts?.visualDescription,
+  ], 90);
+  const trendTopic = chooseSeoSourceText([
+    designFacts?.visualDescription,
+    designFacts?.compositionLayout,
+  ], 90);
   const primaryPhrase = clipToWordBoundary(
-    keywordPhrase || nicheBranch || merchBrief?.keywordSeeds?.[0] || trendTopic || productTypeLabel,
+    chooseStrongSeoSourceText([
+      ...(Array.isArray(designFacts?.visionSearchPhrases) ? designFacts.visionSearchPhrases : []),
+      designFacts?.visionToneHook,
+      designFacts?.visionBuyerSignal,
+      designFacts?.visionAudience,
+      nicheBranch,
+      keywordPhrase,
+      designFacts?.visualDescription,
+      trendTopic,
+    ], 72) || chooseSeoSourceText([
+      designFacts?.visualDescription,
+      trendTopic,
+      slogan,
+      productTypeLabel,
+    ], 72) || productTypeLabel,
     72,
   );
-  const buyerPersona = normalizeText(designData?.buyer_persona);
-  const buyerHook = normalizeText(designData?.buyer_hook || designData?.keyword_buyer_hook);
-  const branchFamily = normalizeText(designData?.branch_family || designData?.keyword_branch_family);
-  const primaryAngle = normalizeText(designData?.commercial_angle || designData?.keyword_commercial_angle || "identity");
-  const secondaryAngle = normalizeText(designData?.secondary_commercial_angle);
-  const emotionalHook = normalizeText(
-    designData?.best_design_angle || designData?.commercial_angle_reason || designData?.sell_reason || "wearable niche identity",
-  );
-  const style = normalizeText(designData?.style);
-  const creativeDirection = normalizeText(designData?.creative_direction);
+  const buyerPersona = chooseStrongSeoSourceText([
+    designFacts?.visionGiftRecipient,
+    designFacts?.visionAudience,
+    designFacts?.visionBuyerSignal,
+  ], 90);
+  const buyerHook = chooseStrongSeoSourceText([
+    designFacts?.visionToneHook,
+    designFacts?.visionBuyerSignal,
+    designFacts?.visionAudience,
+    slogan,
+    designFacts?.visualDescription,
+  ], 110);
+  const branchFamily = "";
+  const primaryAngle = "image-led";
+  const secondaryAngle = "";
+  const emotionalHook = chooseStrongSeoSourceText([
+    designFacts?.visionToneHook,
+    designFacts?.visionBuyerSignal,
+    designFacts?.buyerTruth,
+    designFacts?.purchaseReason,
+    slogan,
+    designFacts?.visualDescription,
+  ], 120);
+  const style = chooseSeoSourceText([
+    designFacts?.visionStyle,
+    designFacts?.style,
+  ], 60);
+  const creativeDirection = chooseSeoSourceText([
+    designFacts?.creativeDirection,
+    designFacts?.visualDescription,
+  ], 120);
 
-  const secondaryPhrases = normalizeList([
+  const secondaryPhrases = keepStrongPhrases([
+    ...(Array.isArray(designFacts?.visionSearchPhrases) ? designFacts.visionSearchPhrases : []),
+    designFacts?.visionVisibleText,
+    designFacts?.visibleText,
+    designFacts?.visionToneHook,
+    designFacts?.visualDescription,
+    designFacts?.compositionLayout,
     nicheBranch,
-    keywordPhrase,
-    ...((merchBrief?.phraseLanes || []) as string[]),
-    ...((merchBrief?.keywordSeeds || []) as string[]),
-    branchFamily,
     trendTopic,
   ].filter((value) => toSignature(value) !== toSignature(primaryPhrase)), 8);
 
-  const recipientPhrases = normalizeList([
-    ...((merchBrief?.giftAngles || []) as string[]),
-    buyerHook,
+  const recipientPhrases = keepStrongPhrases([
+    designFacts?.visionGiftRecipient,
     buyerPersona,
-    Number(designData?.gifting_potential || 0) > 0 ? `gift for ${nicheBranch || primaryPhrase}` : "",
+    buyerHook,
   ], 6);
 
-  const buyerIntentPhrases = normalizeList([
-    buyerHook,
+  const buyerIntentPhrases = keepStrongPhrases([
+    ...(Array.isArray(designFacts?.visionSearchPhrases) ? designFacts.visionSearchPhrases : []),
+    designFacts?.visionToneHook,
+    designFacts?.visionGiftRecipient,
+    designFacts?.visionAudience,
+    designFacts?.visionBuyerSignal,
     buyerPersona,
     emotionalHook,
-    designData?.best_design_angle,
-    designData?.sell_reason,
-    ...((merchBrief?.emotionalHooks || []) as string[]),
-    ...((merchBrief?.identityHooks || []) as string[]),
-    ...((merchBrief?.humorAngles || []) as string[]),
   ], 8);
 
   const stylePhrases = normalizeList([
     style,
     creativeDirection,
-    ...((merchBrief?.visualLanes || []) as string[]),
+    ...(Array.isArray(designFacts?.visionColors) ? designFacts.visionColors : []),
+    designFacts?.compositionLayout,
   ], 6);
 
   const duplicateSignals = buildDuplicateSignals(recentMemory, primaryPhrase, slogan);
-  const marketSignals = extractSignalPhrases(signalBreakdown);
+  const marketSignals: string[] = [];
 
   return {
     primaryPhrase,
@@ -247,11 +335,13 @@ export function buildSeoIntentPack({
     recipientPhrases,
     stylePhrases,
     buyerIntentSummary: clipToWordBoundary(
-      normalizeList([
+      keepStrongPhrases([
         buyerHook,
         buyerPersona,
         emotionalHook,
-        ...((merchBrief?.emotionalHooks || []) as string[]),
+        designFacts?.visionBuyerSignal,
+        slogan,
+        designFacts?.visualDescription,
       ], 4).join(" | "),
       220,
     ),
@@ -266,7 +356,6 @@ export function buildSeoIntentPack({
     ),
     marketSignals,
     avoidPhrases: normalizeList([
-      ...((merchBrief?.avoidList || []) as string[]),
       ...duplicateSignals.recentSlogans.slice(0, 4),
       ...duplicateSignals.overusedTags.slice(0, 4),
     ], 8),
@@ -282,9 +371,6 @@ export function buildSeoIntentPackPromptBlock(intentPack: SeoIntentPack) {
     intentPack.buyerIntentPhrases.length > 0 ? `- Buyer-intent phrases: ${intentPack.buyerIntentPhrases.join(" | ")}` : "",
     intentPack.recipientPhrases.length > 0 ? `- Recipient / gift phrases: ${intentPack.recipientPhrases.join(" | ")}` : "",
     intentPack.stylePhrases.length > 0 ? `- Style / aesthetic phrases: ${intentPack.stylePhrases.join(" | ")}` : "",
-    intentPack.buyerIntentSummary ? `- Buyer intent summary: ${intentPack.buyerIntentSummary}` : "",
-    intentPack.listingAngleSummary ? `- Listing angle summary: ${intentPack.listingAngleSummary}` : "",
-    intentPack.marketSignals.length > 0 ? `- Real-world demand signals: ${intentPack.marketSignals.join(" | ")}` : "",
     intentPack.avoidPhrases.length > 0 ? `- Avoid phrases and duplicates: ${intentPack.avoidPhrases.join(" | ")}` : "",
     intentPack.duplicateSignals.recentTitles.length > 0
       ? `- Recent catalog titles to avoid duplicating: ${intentPack.duplicateSignals.recentTitles.join(" | ")}`

@@ -377,17 +377,6 @@ export function registerInspireImageRoutes(router: Router) {
     }
   });
 
-  router.post("/inspire/deep-clean", async (req: any, res) => {
-    try {
-      const { imageUrl } = req.body;
-      if (!imageUrl) return res.status(400).json({ error: "imageUrl is required" });
-      const result = await DesignService.deepCleanImageByUrl(imageUrl);
-      res.json({ success: true, imageUrl: result });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message });
-    }
-  });
-
   router.post("/inspire/refine-upload", async (req: any, res) => {
     const { imageBase64, refineMask } = req.body;
 

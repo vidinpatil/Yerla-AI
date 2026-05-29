@@ -89,24 +89,39 @@ export const createSystemSlice: StateCreator<
       setSelectedNiches,
       setLatestTrendTopics,
       setExpandedTrend,
-      setPrintifyApiKey,
-      setPrintifyShopId,
+      setLogs,
       setLogLevel,
       setLogsAutoRefresh,
       setNetworkStatus,
-      setSystemHealth
+      setSystemHealth,
     } = get();
     setResetting(true);
     try {
       const res = await fetchWithRetry('/api/system/reset', { method: 'POST' });
       if (!res.ok) throw new Error('Reset failed');
-      addToast('System reset successful', 'success');
-      localStorage.removeItem('app-storage');
+      addToast('Power Refresh complete. Printify shop, templates, and keys are preserved.', 'success');
+
+      // Clear ALL local browser storage so the UI truly starts fresh. Zustand
+      // will repopulate Printify config from the server on the fetches below,
+      // so we do NOT manually null Printify fields here — that would briefly
+      // flash an empty Printify panel even though the server still has them.
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+      } catch {
+        // Some browsers throw on .clear() in private mode; swallow silently.
+      }
+
+      // Reset transient in-memory state. NOTE: we intentionally do NOT touch
+      // printifyApiKey / printifyShopId here — they belong to the server-side
+      // settings table which the user explicitly wants preserved, and the
+      // fetchPrintifyData() call below will repopulate them.
       setTrends([]);
       setKeywords([]);
       setDesigns([]);
       setPublishedDesigns([]);
       setPrintifyJobs([]);
+      setLogs([]);
       resetThemeToDefault();
       setActiveTab('dashboard');
       setProductType('t-shirt');
@@ -114,8 +129,6 @@ export const createSystemSlice: StateCreator<
       setSelectedNiches([]);
       setLatestTrendTopics([]);
       setExpandedTrend(null);
-      setPrintifyApiKey('');
-      setPrintifyShopId('');
       setLogLevel('all');
       setLogsAutoRefresh(true);
       setNetworkStatus(typeof navigator !== 'undefined' && navigator.onLine ? 'online' : 'offline');

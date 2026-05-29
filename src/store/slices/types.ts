@@ -150,7 +150,6 @@ export interface DataSlice {
     options?: { storeIds?: number[]; templateIds?: number[]; seoOverrides?: PrintifySeoOverrideMap }
   ) => Promise<boolean>;
   handleDownloadDesign: (design: Design) => Promise<void>;
-  handleDeepClean: (design: Design) => Promise<void>;
   setDesignRefinement: (designId: number, refinement: string) => void;
   
   fetchStats: () => Promise<void>;
@@ -287,10 +286,33 @@ export interface InspireSlice {
   // Interactive background removal mask (base64)
   refineMask: string | null;
   setRefineMask: (mask: string | null) => void;
-  
+
+  // Inspire session history: each upload+analyze creates one session that persists
+  // across reload. Lets users see "previous generations" alongside the current batch
+  // without losing context when they upload a new reference image.
+  inspireSessions: InspireSession[];
+  currentSessionId: string | null;
+  addInspireSession: (session: InspireSession) => void;
+  selectInspireSession: (id: string | null) => void;
+  removeInspireSession: (id: string) => void;
+  updateCurrentSessionIdeas: (ideas: InspiredIdea[]) => void;
+
   resetInspire: () => void;
-  handleDeepCleanIdea: (index: number) => Promise<void>;
   handleRefineUpload: () => Promise<void>;
+}
+
+// One Inspire Lab "session" = one upload + one analyze run.
+// Stored data is intentionally small: text + a 240px thumbnail so localStorage
+// can hold ~50 sessions comfortably. Full uploaded base64 is NOT kept (too big
+// and not needed — generated images live on the server at `imageUrl`).
+export interface InspireSession {
+  id: string;
+  createdAt: number;
+  uploadedFileName: string;
+  uploadedThumbnail: string;
+  userIdea: string;
+  analysis: DesignAnalysis | null;
+  ideas: InspiredIdea[];
 }
 
 // Combined AppState

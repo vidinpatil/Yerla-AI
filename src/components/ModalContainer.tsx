@@ -78,7 +78,7 @@ export function ModalContainer() {
                   <div>
                     <h3 className="text-2xl font-display font-bold tracking-tight">Power Refresh System</h3>
                     <p className="text-zinc-400 text-sm mt-1.5 leading-relaxed">
-                      This clears all research and design data so you can start fresh. Your Printify setup and API keys are safe.
+                      Clears research and design work AND every local cache (logs, media, UI memory) so the app feels brand new. Your Printify shop, templates, and API keys stay safe.
                     </p>
                   </div>
                 </div>
@@ -93,12 +93,15 @@ export function ModalContainer() {
                       'Scanned trends',
                       'Keyword analysis',
                       'Design ideas & prompts',
-                      'Generated images',
+                      'Generated images (incl. approved exports)',
                       'Publish job history',
+                      'App logs',
+                      'Thumbnail / media cache',
+                      'Local UI cache (remembered tabs, theme, search)',
                     ].map(item => (
-                      <div key={item} className="flex items-center gap-2 text-xs text-zinc-400">
-                        <div className="w-1.5 h-1.5 rounded-full bg-red-500/70 flex-shrink-0" />
-                        {item}
+                      <div key={item} className="flex items-start gap-2 text-xs text-zinc-400">
+                        <div className="w-1.5 h-1.5 rounded-full bg-red-500/70 flex-shrink-0 mt-1.5" />
+                        <span>{item}</span>
                       </div>
                     ))}
                   </div>
@@ -108,14 +111,16 @@ export function ModalContainer() {
                     </p>
                     {[
                       'Gemini API keys',
+                      'AI access keys (yerla_*)',
                       'Printify API key',
                       'Printify shop ID',
-                      'Product templates',
+                      'Printify product templates',
+                      'App settings (speed mode, safe mode)',
                       'Quota usage today',
                     ].map(item => (
-                      <div key={item} className="flex items-center gap-2 text-xs text-zinc-400">
-                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500/70 flex-shrink-0" />
-                        {item}
+                      <div key={item} className="flex items-start gap-2 text-xs text-zinc-400">
+                        <div className="w-1.5 h-1.5 rounded-full bg-emerald-500/70 flex-shrink-0 mt-1.5" />
+                        <span>{item}</span>
                       </div>
                     ))}
                   </div>
@@ -148,7 +153,7 @@ export function ModalContainer() {
             <motion.div initial={{ opacity: 0, scale: 0.95, y: 16 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95, y: 16 }} className="relative w-full max-w-xl glass rounded-3xl p-8 flex flex-col gap-5 overflow-y-auto max-h-[90vh] shadow-2xl border-white/10 pointer-events-auto">
               <div className="flex items-center justify-between">
                 <h2 className="text-xl font-display font-bold">Understanding All Metrics</h2>
-                <motion.button onClick={() => setShowSidebarHelp(false)} whileTap={{scale:0.85,rotate:-10}} whileHover={{scale:1.1}} transition={{type:'spring',stiffness:600,damping:18}} className="p-2 text-zinc-500 hover:text-white transition-colors"><X size={20} /></motion.button>
+                <motion.button onClick={() => setShowSidebarHelp(false)} whileTap={{ scale: 0.94 }} whileHover={{ scale: 1.05 }} transition={{ type: 'spring', stiffness: 500, damping: 32 }} className="p-2 text-zinc-500 hover:text-white transition-colors"><X size={20} /></motion.button>
               </div>
 
               <div className="space-y-4">

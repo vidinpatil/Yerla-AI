@@ -8,7 +8,6 @@ import {
   Image as ImageIcon,
   MessageSquare,
   Wand2,
-  WandSparkles,
   FolderHeart,
   Info,
   Paintbrush,
@@ -24,7 +23,6 @@ type InspireIdeasGridProps = {
   onSetIdeaRefinement: (index: number, value: string) => void;
   onOpenGallery: (savedDesignId?: number | null) => void;
   onOpenPublish: (savedDesignId?: number | null) => void;
-  onDeepCleanIdea: (index: number) => void;
   onOpenBackgroundEditor: (index: number) => void;
 };
 
@@ -37,7 +35,6 @@ export function InspireIdeasGrid({
   onSetIdeaRefinement,
   onOpenGallery,
   onOpenPublish,
-  onDeepCleanIdea,
   onOpenBackgroundEditor,
 }: InspireIdeasGridProps) {
   return (
@@ -200,9 +197,18 @@ export function InspireIdeasGrid({
                         <>
                           <button
                             onClick={() => onApproveDesign(index)}
-                            className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
+                            disabled={Boolean(idea.isApproving)}
+                            className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 disabled:opacity-80 disabled:cursor-wait text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20"
                           >
-                            <CheckCircle2 size={14} /> Approve & Save
+                            {idea.isApproving ? (
+                              <>
+                                <LoaderCircle className="animate-spin" size={14} /> Saving to Gallery...
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 size={14} /> Approve & Save
+                              </>
+                            )}
                           </button>
                           <button
                             onClick={() => onGenerateImage(index)}
@@ -218,18 +224,10 @@ export function InspireIdeasGrid({
                       {idea.imageUrl && (
                         <div className="flex gap-1.5">
                           <button
-                            onClick={() => onDeepCleanIdea(index)}
-                            disabled={idea.isGeneratingImage}
-                            title="Deep Clean Background (Triple-Engine Pipeline)"
-                            className="px-3 py-2.5 bg-purple-500/10 hover:bg-purple-500/25 active:scale-95 text-purple-400 border border-purple-500/20 rounded-xl transition-all flex items-center justify-center"
-                          >
-                            {idea.isGeneratingImage ? <LoaderCircle className="animate-spin" size={14} /> : <WandSparkles size={14} />}
-                          </button>
-                          <button
                             onClick={() => onOpenBackgroundEditor(index)}
                             disabled={idea.isGeneratingImage}
-                            title="Open Manual Background Editor"
-                            className="px-3 py-2.5 bg-amber-500/10 hover:bg-amber-500/25 active:scale-95 text-amber-300 border border-amber-500/20 rounded-xl transition-all flex items-center justify-center"
+                            title="Open Yerla Background Removal Tool"
+                            className="px-3 py-2.5 bg-purple-500/10 hover:bg-purple-500/25 active:scale-95 text-purple-300 border border-purple-500/25 rounded-xl transition-all flex items-center justify-center"
                           >
                             <Paintbrush size={14} />
                           </button>

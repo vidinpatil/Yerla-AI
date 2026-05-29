@@ -155,8 +155,11 @@ export function useSettingsMaintenance({
       await fetchStats();
       await loadAiAccess();
       await syncServerSpeedMode();
+      const storesPart = typeof data.printify_stores_restored === "number"
+        ? `, Stores: ${data.printify_stores_restored}`
+        : "";
       addToast(
-        `Restore complete! Keys: ${data.keys_restored}, Templates: ${data.templates_restored}, Settings: ${data.settings_restored}`,
+        `Restore complete! Keys: ${data.keys_restored}${storesPart}, Templates: ${data.templates_restored}, Settings: ${data.settings_restored}`,
         "success",
       );
     } catch (e: any) {
@@ -358,7 +361,15 @@ export function useSettingsMaintenance({
   };
 
   const applyFreshClientState = async () => {
-    localStorage.removeItem("app-storage");
+    // Full Reset wipes ALL persistent client state. Unlike Power Refresh, this
+    // also nulls Printify config because the backend has truly deleted the
+    // settings rows + templates, so we want the UI to reflect that.
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch {
+      // Some browsers throw .clear() in private mode; swallow silently.
+    }
     setTrends([]);
     setKeywords([]);
     setDesigns([]);

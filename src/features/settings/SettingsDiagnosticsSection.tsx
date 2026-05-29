@@ -162,6 +162,11 @@ export function SettingsDiagnosticsSection({
             <p className="text-[11px] text-zinc-500 mt-1">
               DB: {systemHealth?.database || "unknown"} . Queue: {systemHealth?.pendingPrintifyJobs ?? 0} pending . Batch: {systemHealth?.pendingBatchJobs ?? 0} remote
             </p>
+            {systemHealth?.runtime && (
+              <p className="text-[11px] text-zinc-500 mt-1 break-all">
+                Runtime: {systemHealth.runtime.mode} . Data: {systemHealth.runtime.dataRoot || "unknown"}
+              </p>
+            )}
           </div>
 
           <div className="rounded-2xl border border-white/8 bg-white/3 px-4 py-3">
@@ -217,15 +222,30 @@ export function SettingsDiagnosticsSection({
             No logs yet. Perform an action (scan trends, generate image, and so on) to see logs here.
           </div>
         ) : (
-          <div className="max-h-96 overflow-y-auto custom-scrollbar font-mono text-[11px] divide-y divide-white/5">
-            {logs.map((entry, i) => (
+          // overscroll-contain stops the inner log scroll from chaining to the
+          // parent Settings page — without it, selecting text and dragging near
+          // the top/bottom of this panel also scrolled the outer page, which
+          // broke "select + copy" inside the logs.
+          <div className="max-h-96 overflow-y-auto overscroll-contain custom-scrollbar font-mono text-[11px] divide-y divide-white/5 select-text">
+            {logs.map((entry, i) => {
+              // Render timestamps in the user's local clock instead of the raw
+              // UTC ISO substring the server sends. "12:34:56 UTC" looked stale
+              // because it didn't match the wall clock the user is reading.
+              let displayTime = "";
+              if (entry.timestamp) {
+                const parsed = new Date(entry.timestamp);
+                displayTime = Number.isNaN(parsed.getTime())
+                  ? String(entry.timestamp).substring(11, 19)
+                  : parsed.toLocaleTimeString(undefined, { hour12: false });
+              }
+              return (
               <div
                 key={i}
                 className={`flex gap-3 px-4 py-2 hover:bg-white/3 transition-colors ${
                   entry.level === "error" ? "bg-red-500/5" : entry.level === "warn" ? "bg-yellow-500/5" : ""
                 }`}
               >
-                <span className="text-zinc-600 shrink-0 w-20">{(entry.timestamp || "").substring(11, 19)}</span>
+                <span className="text-zinc-600 shrink-0 w-20" title={entry.timestamp}>{displayTime}</span>
                 <span
                   className={`shrink-0 w-12 font-bold uppercase text-center ${
                     entry.level === "error" ? "text-red-400" : entry.level === "warn" ? "text-yellow-400" : "text-blue-400"
@@ -242,7 +262,8 @@ export function SettingsDiagnosticsSection({
                   {entry.message}
                 </span>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

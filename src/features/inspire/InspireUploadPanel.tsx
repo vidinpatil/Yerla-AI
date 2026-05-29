@@ -209,7 +209,8 @@ export function InspireUploadPanel({
                     e.stopPropagation();
                     onOpenBackgroundEditor();
                   }}
-                  className="px-2 py-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/25 text-[10px] font-bold text-amber-200 rounded-lg transition-all uppercase inline-flex items-center gap-1"
+                  title="Open Yerla Background Removal Tool"
+                  className="px-2 py-1 bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/25 text-[10px] font-bold text-purple-300 rounded-lg transition-all uppercase inline-flex items-center gap-1"
                 >
                   <Paintbrush size={12} />
                   Editor
@@ -275,21 +276,47 @@ export function InspireUploadPanel({
         />
       </div>
 
-      <div className="flex items-center justify-between glass rounded-2xl border border-white/5 px-4 py-3">
-        <span className="text-sm font-bold text-zinc-300">Ideas to generate</span>
-        <div className="flex items-center gap-2">
-          {[3, 5, 8, 10].map((count) => (
-            <button
-              key={count}
-              onClick={() => setQuantity(count)}
-              className={`w-9 h-9 rounded-xl text-sm font-bold transition-all ${
-                quantity === count ? "bg-purple-500 text-white shadow-lg shadow-purple-500/25" : "bg-white/5 text-zinc-400 hover:bg-white/10"
-              }`}
-            >
-              {count}
-            </button>
-          ))}
+      <div className="glass rounded-2xl border border-white/5 px-4 py-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-bold text-zinc-300">Ideas to generate</span>
+          <div className="flex items-center gap-2">
+            {[3, 5, 8, 10].map((count) => (
+              <button
+                key={count}
+                onClick={() => setQuantity(count)}
+                className={`w-9 h-9 rounded-xl text-sm font-bold transition-all ${
+                  quantity === count ? "bg-purple-500 text-white shadow-lg shadow-purple-500/25" : "bg-white/5 text-zinc-400 hover:bg-white/10"
+                }`}
+              >
+                {count}
+              </button>
+            ))}
+            <div className="flex items-center gap-1.5 ml-1">
+              <span className="text-[10px] text-zinc-500 font-bold uppercase tracking-wider">Custom</span>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                step={1}
+                value={quantity}
+                onChange={(e) => {
+                  const raw = Number(e.target.value);
+                  if (!Number.isFinite(raw)) return;
+                  const clamped = Math.max(1, Math.min(100, Math.round(raw)));
+                  setQuantity(clamped);
+                }}
+                className={`w-16 h-9 rounded-xl text-center text-sm font-bold bg-white/5 text-zinc-200 border border-white/10 focus:outline-none focus:border-purple-500/50 transition-all ${
+                  ![3, 5, 8, 10].includes(quantity) ? "border-purple-500/40 text-purple-200" : ""
+                }`}
+              />
+            </div>
+          </div>
         </div>
+        {quantity > 20 && (
+          <p className="text-[10px] text-amber-400/90">
+            Generating {quantity} ideas in one call. Larger batches take longer (~{Math.ceil(quantity * 1.2)}s typical) and the AI may produce slightly less varied output above ~30. If you need more than 100, run the analyzer again with a different user direction.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3">

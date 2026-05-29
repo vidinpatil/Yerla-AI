@@ -16,9 +16,11 @@ import { RingTimer } from "../../components/RingTimer";
 import { styleNames } from "../../constants/styleGuide";
 import type { Design } from "../../types";
 import {
+  getGenerationPreviewSurfaceStyle,
   getImageQualityPresentation,
+  isManualUploadedDesign,
   getThumbUrl,
-  previewSurfaceStyle,
+  type GenerationPreviewSurfaceMode,
 } from "./generationPresentation";
 import type { GenerationPageController } from "./useGenerationPageController";
 
@@ -41,7 +43,6 @@ export function GenerationVariantCard({
     fireWithRing,
     getSafeVariantStyle,
     handleApprove,
-    handleDeepClean,
     isImageGenerationActive,
     openBackgroundEditorForDesign,
     handleGenerateImage,
@@ -50,10 +51,12 @@ export function GenerationVariantCard({
     handleReject,
     modeTimers,
     previewModes,
+    previewSurfaceModes,
     processingIds,
     processingKeys,
     setDesignRefinement,
     setSafeVariantStyle,
+    setPreviewSurfaceMode,
     speedMode,
   } = controller;
 
@@ -65,8 +68,19 @@ export function GenerationVariantCard({
   const imageQuality = getImageQualityPresentation(design);
   const previewMode = previewModes[design.id] || "thumb";
   const previewSrc = previewMode === "raw" ? (design.image_url || "") : getThumbUrl(design.image_url);
+  // Per-card loaded flag so re-renders don't flash the image. Reset whenever
+  // the actual src URL changes (e.g. user regenerates the design, switches
+  // thumb vs raw mode). Without this, the inline `style={{ opacity: 0 }}` was
+  // being reapplied on every parent re-render, fading every preview from 0 → 1
+  // on every state change — the visible "blink" the user reported.
+  const [imageLoaded, setImageLoaded] = React.useState(false);
+  React.useEffect(() => {
+    setImageLoaded(false);
+  }, [previewSrc]);
+  const previewSurfaceMode = previewSurfaceModes[design.id] || "dark";
   const safeVariantStyle = getSafeVariantStyle(design) || styleNames[0];
   const backgroundEditorApplied = Boolean(Number(design.background_editor_applied || 0));
+  const isManualUpload = isManualUploadedDesign(design);
 
   React.useEffect(() => {
     if (!isImageGenerating) {
@@ -92,20 +106,41 @@ export function GenerationVariantCard({
     <div className="relative flex flex-col gap-2 shrink-0" style={{ width: "200px" }}>
       <div
         className="w-full rounded-xl border border-white/8 relative overflow-hidden flex items-center justify-center"
-        style={{ ...previewSurfaceStyle, height: "200px" }}
+        style={{ ...getGenerationPreviewSurfaceStyle(previewSurfaceMode), height: "200px" }}
       >
+        <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1 rounded-full border border-black/10 bg-black/35 p-1 backdrop-blur-sm">
+          {([
+            ["light", "bg-[#d9dde3] border-white/40"],
+            ["grey", "bg-[#2b2f35] border-white/15"],
+            ["dark", "bg-[#14151a] border-white/10"],
+            ["white", "bg-white border-zinc-300"],
+            ["black", "bg-black border-white/10"],
+          ] as const).map(([mode, swatchClass]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setPreviewSurfaceMode(design.id, mode as GenerationPreviewSurfaceMode);
+              }}
+              className={`h-2.5 w-2.5 rounded-full border transition ${
+                previewSurfaceMode === mode ? "ring-1 ring-white/80 ring-offset-1 ring-offset-black/40" : ""
+              } ${swatchClass}`}
+              title={`Preview on ${mode} surface`}
+              aria-label={`Preview on ${mode} surface`}
+            />
+          ))}
+        </div>
         {design.image_url && previewMode !== "failed" ? (
           <img
             src={previewSrc}
             loading="lazy"
             className="w-full h-full object-contain transition-opacity duration-300"
-            onLoad={(event) => {
-              event.currentTarget.style.opacity = "1";
-            }}
+            onLoad={() => setImageLoaded(true)}
             onError={() => {
               handlePreviewError(design.id, previewMode, design.image_url);
             }}
-            style={{ opacity: 0 }}
+            style={{ opacity: imageLoaded ? 1 : 0 }}
             referrerPolicy="no-referrer"
           />
         ) : design.image_url ? (
@@ -218,7 +253,7 @@ export function GenerationVariantCard({
             <button
               onClick={triggerApprove}
               disabled={approvingIds.has(design.id)}
-              className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 disabled:opacity-80 disabled:cursor-wait text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/25"
+              className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-80 disabled:cursor-wait text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/25"
             >
               {approvingIds.has(design.id) ? (
                 <>
@@ -231,35 +266,26 @@ export function GenerationVariantCard({
               )}
             </button>
 
-            <div className="grid grid-cols-4 gap-1.5">
-              <button
-                onClick={() => handleDeepClean(design)}
-                disabled={isProcessing}
-                title="Deep Clean Background (Triple-Engine Pipeline)"
-                className="min-w-0 px-3 py-2.5 bg-cyan-500/10 hover:bg-cyan-500/20 active:scale-95 text-cyan-300 border border-cyan-500/20 rounded-xl transition-all flex items-center justify-center"
-              >
-                {isProcessing ? <LoaderCircle className="animate-spin" size={13} /> : <WandSparkles size={13} />}
-              </button>
-
+            <div className="grid grid-cols-3 gap-1.5">
               <button
                 onClick={() => openBackgroundEditorForDesign(design)}
                 disabled={isProcessing}
-                title="Open Manual Background Editor"
-                className="min-w-0 px-3 py-3 bg-amber-500/10 hover:bg-amber-500/20 active:scale-95 text-amber-300 border border-amber-500/20 rounded-xl transition-all flex items-center justify-center"
+                title="Open Yerla Background Removal Tool"
+                className="min-w-0 px-3 py-3 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/25 rounded-xl transition-colors flex items-center justify-center"
               >
-                <Paintbrush size={15} />
+                {isProcessing ? <LoaderCircle className="animate-spin" size={13} /> : <Paintbrush size={15} />}
               </button>
 
               <a
                 href={`/api/download?url=${encodeURIComponent(design.image_url)}&filename=preview_${design.id}.png`}
-                className="min-w-0 px-3 py-2.5 bg-white/8 hover:bg-white/15 active:scale-95 text-zinc-400 hover:text-white border border-white/10 rounded-xl transition-all flex items-center justify-center"
+                className="min-w-0 px-3 py-2.5 bg-white/8 hover:bg-white/15 text-zinc-400 hover:text-white border border-white/10 rounded-xl transition-colors flex items-center justify-center"
               >
                 <Download size={13} />
               </a>
 
               <button
                 onClick={() => handleReject(design)}
-                className="min-w-0 px-3 py-2.5 bg-red-500/10 hover:bg-red-500/25 active:scale-95 text-red-400 border border-red-500/20 rounded-xl transition-all flex items-center justify-center"
+                className="min-w-0 px-3 py-2.5 bg-red-500/10 hover:bg-red-500/25 text-red-400 border border-red-500/20 rounded-xl transition-colors flex items-center justify-center"
               >
                 <X size={13} />
               </button>
@@ -273,7 +299,7 @@ export function GenerationVariantCard({
               endpoint /api/designs/:id/upload-image already overwrites
               an existing image_url, so this is a UI-only addition.
             */}
-            {design.prompt && (
+            {design.prompt && !isManualUpload && (
               <button
                 type="button"
                 onClick={() => copyPrompt(design)}
@@ -284,12 +310,14 @@ export function GenerationVariantCard({
               </button>
             )}
 
-            <ManualUploadZone
-              designId={design.id}
-              compact
-              replaceMode
-              addToast={addToast}
-            />
+            {!isManualUpload && (
+              <ManualUploadZone
+                designId={design.id}
+                compact
+                replaceMode
+                addToast={addToast}
+              />
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -299,7 +327,7 @@ export function GenerationVariantCard({
               </div>
             ) : (
               <>
-                {design.prompt && (
+                {design.prompt && !isManualUpload && (
                   <button
                     type="button"
                     onClick={() => copyPrompt(design)}
@@ -329,7 +357,7 @@ export function GenerationVariantCard({
                 <button
                   onClick={() => fireWithRing(`genImg_${design.id}`, () => handleGenerateImage(design))}
                   disabled={isImageGenerating}
-                  className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25"
+                  className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25"
                 >
                   {modeTimers[`genImg_${design.id}`] > 0 ? (
                     <>

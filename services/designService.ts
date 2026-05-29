@@ -9,8 +9,6 @@ import { buildImagePromptVariants as buildImagePromptVariantsSupport } from "./d
 import {
   appendRepairPrompt as appendRepairPromptSupport,
   buildFinalImagePromptPreview as buildFinalImagePromptPreviewSupport,
-  deepCleanImage as deepCleanImageSupport,
-  deepCleanImageByUrl as deepCleanImageByUrlSupport,
   exportApprovedDesign as exportApprovedDesignSupport,
   finalizeBatchImage as finalizeBatchImageSupport,
   generateImage as generateImageSupport,
@@ -215,13 +213,5 @@ export class DesignService {
     displayNiche: string,
   ) {
     return finalizeBatchImageSupport(batchJobDbId, designId, imageBase64, aspectRatio, displayNiche);
-  }
-
-  static async deepCleanImage(designId: number) {
-    return deepCleanImageSupport(designId);
-  }
-
-  static async deepCleanImageByUrl(imageUrl: string) {
-    return deepCleanImageByUrlSupport(imageUrl);
   }
 }

@@ -40,7 +40,7 @@ export function GenerationDesignGroups({ controller }: GenerationDesignGroupsPro
         return (
           <div
             key={groupKey}
-            className={`glass spring-card rounded-2xl border p-5 flex gap-5 items-start ${designState.cardClass}`}
+            className={`glass rounded-2xl border p-5 flex gap-5 items-start ${designState.cardClass}`}
           >
             <div className="shrink-0 flex flex-col gap-2" style={{ width: "220px", minWidth: "220px" }}>
               <div>
@@ -124,7 +124,7 @@ export function GenerationDesignGroups({ controller }: GenerationDesignGroupsPro
                 <button
                   onClick={() => fireWithRing(variantTimerKey, () => handleGenerateMoreVariant(first))}
                   disabled={anyGenerating || isCreatingVariant}
-                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-4 bg-white/5 hover:bg-emerald-500/10 border-2 border-dashed border-white/15 hover:border-emerald-500/40 text-zinc-500 hover:text-emerald-400 rounded-xl transition-all disabled:opacity-40 disabled:cursor-not-allowed group spring-card"
+                  className="flex flex-col items-center justify-center gap-1.5 py-3 px-4 bg-white/5 hover:bg-emerald-500/10 border-2 border-dashed border-white/15 hover:border-emerald-500/40 text-zinc-500 hover:text-emerald-400 rounded-xl transition-colors disabled:opacity-40 disabled:cursor-not-allowed group"
                 >
                   {isCreatingVariant ? (
                     <>

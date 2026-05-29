@@ -2,6 +2,8 @@ import type { CSSProperties } from "react";
 import type { Design } from "../../types";
 
 export type GenerationPreviewMode = "thumb" | "raw" | "failed";
+export type GenerationPreviewSurfaceMode = "light" | "grey" | "dark" | "white" | "black";
+export const GENERATION_PREVIEW_SURFACE_STORAGE_KEY = "yerla.generation.previewSurfaceModes";
 
 export type GenerationConceptSummary = {
   strong: number;
@@ -22,12 +24,42 @@ export const getThumbUrl = (url: string | null) => {
 };
 
 export const previewSurfaceStyle: CSSProperties = {
-  backgroundColor: "#f5f5f4",
+  backgroundColor: "#14151a",
   backgroundImage:
-    "linear-gradient(45deg, rgba(24,24,27,0.06) 25%, transparent 25%), linear-gradient(-45deg, rgba(24,24,27,0.06) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(24,24,27,0.06) 75%), linear-gradient(-45deg, transparent 75%, rgba(24,24,27,0.06) 75%)",
-  backgroundSize: "24px 24px",
-  backgroundPosition: "0 0, 0 12px, 12px -12px, -12px 0px",
+    "linear-gradient(45deg, rgba(255,255,255,0.055) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.055) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.055) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.055) 75%)",
+  backgroundSize: "18px 18px",
+  backgroundPosition: "0 0, 0 9px, 9px -9px, -9px 0",
 };
+
+export function getGenerationPreviewSurfaceStyle(
+  mode: GenerationPreviewSurfaceMode = "dark",
+): CSSProperties {
+  if (mode === "white") {
+    return { backgroundColor: "#ffffff" };
+  }
+  if (mode === "black") {
+    return { backgroundColor: "#000000" };
+  }
+  if (mode === "light") {
+    return {
+      backgroundColor: "#d9dde3",
+      backgroundImage:
+        "linear-gradient(45deg, rgba(255,255,255,0.22) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.22) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.22) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.22) 75%)",
+      backgroundSize: "22px 22px",
+      backgroundPosition: "0 0, 0 11px, 11px -11px, -11px 0px",
+    };
+  }
+  if (mode === "grey") {
+    return {
+      backgroundColor: "#2b2f35",
+      backgroundImage:
+        "linear-gradient(45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.06) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.06) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.06) 75%)",
+      backgroundSize: "22px 22px",
+      backgroundPosition: "0 0, 0 11px, 11px -11px, -11px 0px",
+    };
+  }
+  return previewSurfaceStyle;
+}
 
 export const getDesignGroupKey = (design: Design) =>
   [
@@ -36,6 +68,10 @@ export const getDesignGroupKey = (design: Design) =>
     design.commercial_angle?.trim().toLowerCase() || "",
     design.creative_direction?.trim().toLowerCase() || "",
   ].join("::");
+
+export const isManualUploadedDesign = (design: Design) =>
+  design.keyword_id == null
+  && String(design.style || "").trim().toLowerCase() === "manual upload";
 
 export const getImageQualityPresentation = (design: Design): ImageQualityPresentation | null => {
   const state = design.image_quality_state;

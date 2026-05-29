@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { GalleryApprovedSummary } from "../features/gallery/GalleryApprovedSummary";
 import { GalleryApprovedGrid } from "../features/gallery/GalleryApprovedGrid";
 import { GalleryDetailModal } from "../features/gallery/GalleryDetailModal";
+import { GalleryDeleteConfirmDialog } from "../features/gallery/GalleryDeleteConfirmDialog";
 import { GalleryPublishedHistory } from "../features/gallery/GalleryPublishedHistory";
 import { GalleryPublishPreflightModal } from "../features/gallery/GalleryPublishPreflightModal";
 import { useGalleryPageController } from "../features/gallery/useGalleryPageController";
@@ -10,6 +11,7 @@ export default function GalleryPage() {
   const {
     approvedConceptSummary,
     detailModalProps,
+    deleteConfirmProps,
     filteredDesigns,
     gridProps,
     publishModalProps,
@@ -39,6 +41,7 @@ export default function GalleryPage() {
       <GalleryPublishedHistory {...publishedHistoryProps} />
       <GalleryPublishPreflightModal {...publishModalProps} />
       <GalleryDetailModal {...detailModalProps} />
+      <GalleryDeleteConfirmDialog {...deleteConfirmProps} />
     </motion.div>
   );
 }

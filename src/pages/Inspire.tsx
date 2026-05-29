@@ -4,9 +4,10 @@ import { InspireAnalysisPanel } from "../features/inspire/InspireAnalysisPanel";
 import { InspireIdeasGrid } from "../features/inspire/InspireIdeasGrid";
 import { useInspirePageController } from "../features/inspire/useInspirePageController";
 import { InspireUploadPanel } from "../features/inspire/InspireUploadPanel";
+import { InspireSessionsHistory } from "../features/inspire/InspireSessionsHistory";
 
 export default function InspirePage() {
-  const { analysisPanelProps, ideasGridProps, showEmptyState, uploadPanelProps } = useInspirePageController();
+  const { analysisPanelProps, ideasGridProps, showEmptyState, uploadPanelProps, sessionsHistoryProps } = useInspirePageController();
 
   return (
     <motion.div
@@ -32,6 +33,8 @@ export default function InspirePage() {
       </div>
 
       <InspireIdeasGrid {...ideasGridProps} />
+
+      <InspireSessionsHistory {...sessionsHistoryProps} />
 
       {showEmptyState && (
         <div className="text-center py-16 text-zinc-600">

@@ -9,6 +9,7 @@ const DashboardPage = React.lazy(() => import('./pages/Dashboard'));
 const TrendsPage = React.lazy(() => import('./pages/Trends'));
 const KeywordsPage = React.lazy(() => import('./pages/Keywords'));
 const GenerationPage = React.lazy(() => import('./pages/Generation'));
+const UploadsPage = React.lazy(() => import('./pages/Uploads'));
 const GalleryPage = React.lazy(() => import('./pages/Gallery'));
 const PrintifyPage = React.lazy(() => import('./pages/Printify'));
 const AutomationPage = React.lazy(() => import('./pages/Automation'));
@@ -89,6 +90,10 @@ export default function App() {
       return;
     }
     if (tab === 'generation') {
+      await Promise.allSettled([fetchStats(), fetchDesigns()]);
+      return;
+    }
+    if (tab === 'uploads') {
       await Promise.allSettled([fetchStats(), fetchDesigns()]);
       return;
     }
@@ -386,6 +391,7 @@ export default function App() {
     if (activeTab === 'trends') return <TrendsPage />;
     if (activeTab === 'keywords') return <KeywordsPage />;
     if (activeTab === 'generation') return <GenerationPage />;
+    if (activeTab === 'uploads') return <UploadsPage />;
     if (activeTab === 'gallery') return <GalleryPage />;
     if (activeTab === 'printify') return <PrintifyPage />;
     if (activeTab === 'automation') return <AutomationPage />;

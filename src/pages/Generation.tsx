@@ -17,7 +17,7 @@ export default function GenerationPage() {
       <GenerationPageHeader controller={controller} />
       <GenerationConceptReview
         conceptSummary={controller.conceptSummary}
-        pendingDesignCount={controller.pendingDesigns.length}
+        pendingDesignCount={controller.generatedPendingDesigns.length}
       />
       <GenerationDesignGroups controller={controller} />
     </motion.div>

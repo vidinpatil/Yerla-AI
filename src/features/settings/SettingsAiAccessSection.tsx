@@ -12,6 +12,13 @@ import {
   Trash2,
   Ban,
 } from "lucide-react";
+import { ConfirmActionDialog } from "../../components/ConfirmActionDialog";
+
+type PendingAiKeyAction = {
+  kind: "revoke" | "delete";
+  id: number;
+  label: string;
+};
 
 const MAX_AI_ACCESS_RATE_LIMIT_PER_MIN = 10000;
 
@@ -41,6 +48,9 @@ type SettingsAiAccessSectionProps = {
   handleRevokeAiAccessKey: (id: number) => void;
   handleDeleteAiAccessKey: (id: number) => void;
   handleCopyText: (text: string, successMessage: string) => void;
+  pendingAction: PendingAiKeyAction | null;
+  onConfirmPendingAction: () => void;
+  onDismissPendingAction: () => void;
 };
 
 function InfoRow({
@@ -147,7 +157,11 @@ export function SettingsAiAccessSection({
   handleRevokeAiAccessKey,
   handleDeleteAiAccessKey,
   handleCopyText,
+  pendingAction,
+  onConfirmPendingAction,
+  onDismissPendingAction,
 }: SettingsAiAccessSectionProps) {
+  const isActionWorking = !!pendingAction && workingAiKeyIds.has(pendingAction.id);
   if (loadingAiAccess && !aiAccess) {
     return (
       <div className="glass rounded-3xl p-8">
@@ -454,6 +468,34 @@ export function SettingsAiAccessSection({
           </div>
         </div>
       )}
+
+      <ConfirmActionDialog
+        isOpen={!!pendingAction}
+        title={pendingAction?.kind === "revoke" ? "Revoke this AI access key?" : "Delete this AI access key?"}
+        highlightName={pendingAction?.label}
+        description={
+          pendingAction?.kind === "revoke"
+            ? "will stop working immediately. The key row stays in your list so you can audit it, but any AI client using it will be rejected."
+            : "will be permanently removed. This is irreversible - the key prefix and stats will be gone too."
+        }
+        icon={pendingAction?.kind === "revoke" ? Ban : Trash2}
+        tone={pendingAction?.kind === "revoke" ? "warning" : "danger"}
+        confirmLabel={pendingAction?.kind === "revoke" ? "Yes, Revoke" : "Yes, Delete"}
+        workingLabel={pendingAction?.kind === "revoke" ? "Revoking..." : "Deleting..."}
+        isWorking={isActionWorking}
+        willRemove={
+          pendingAction?.kind === "revoke"
+            ? ["Bearer-token access for any AI client using this key", "Future requests with this key (HTTP 401)"]
+            : ["The key row and prefix from your list", "Usage stats (requests, last-used) for this key"]
+        }
+        willKeep={
+          pendingAction?.kind === "revoke"
+            ? ["Other active AI keys", "Your Gemini / Printify settings", "Past audit logs for this key"]
+            : ["Other AI keys you've created", "Designs already generated or published via this key"]
+        }
+        onConfirm={onConfirmPendingAction}
+        onCancel={onDismissPendingAction}
+      />
     </div>
   );
 }

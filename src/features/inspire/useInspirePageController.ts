@@ -7,6 +7,7 @@ import { InspireUploadPanel } from "./InspireUploadPanel";
 import {
   getDisplayedAnalysisConfidence,
   getRiskColor,
+  makeInspireThumbnail,
   reconcileInspireIdeasWithDesigns,
 } from "./inspireHelpers";
 import { useInspireCanvasController } from "./useInspireCanvasController";
@@ -48,11 +49,16 @@ export function useInspirePageController() {
     setApprovedIdeaIds,
     resetInspire,
     setIdeaRefinement,
-    handleDeepCleanIdea,
     handleRefineUpload,
     isRefining,
     refineMask,
     setRefineMask,
+    inspireSessions,
+    currentSessionId,
+    addInspireSession,
+    selectInspireSession,
+    removeInspireSession,
+    updateCurrentSessionIdeas,
   } = useStore();
 
   const displayedAnalysisConfidence = React.useMemo(
@@ -80,6 +86,15 @@ export function useInspirePageController() {
     setIdeas((prev) => reconcileInspireIdeasWithDesigns(prev, designs));
   }, [designs, ideas.length, setIdeas]);
 
+  // Mirror live `ideas` state into the active session so that generated images,
+  // approvals, refinements, etc. survive when the user clicks away to a previous
+  // session and back. Without this, switching sessions would lose progress.
+  React.useEffect(() => {
+    if (!currentSessionId) return;
+    if (ideas.length === 0) return;
+    updateCurrentSessionIdeas(ideas);
+  }, [ideas, currentSessionId, updateCurrentSessionIdeas]);
+
   const handleAnalyze = React.useCallback(async () => {
     if (!uploadedImage) {
       addToast("Please upload a design image first", "error");
@@ -87,8 +102,8 @@ export function useInspirePageController() {
     }
 
     setIsAnalyzing(true);
-    setAnalysis(null);
-    setIdeas([]);
+    // Note: do NOT wipe analysis/ideas here. The previous batch stays on screen until
+    // the new one is ready; then the previous batch is preserved as a session in history.
     setApprovedIdeaIds(new Set());
     const taskId = "inspire-analyze";
     addBackgroundTask({
@@ -125,6 +140,22 @@ export function useInspirePageController() {
         message: "Generating original Inspire concepts...",
       });
       const data = await res.json();
+      // Build a small (~10-20KB) thumbnail for persistence. Full base64 uploads are
+      // multi-MB and would blow localStorage after a handful of sessions.
+      const thumbnail = await makeInspireThumbnail(uploadedImage).catch(() => "");
+      const session = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        createdAt: Date.now(),
+        uploadedFileName,
+        uploadedThumbnail: thumbnail,
+        userIdea: userIdea.trim(),
+        analysis: data.analysis,
+        ideas: data.ideas || [],
+      };
+      addInspireSession(session);
+      // selectInspireSession is called inside addInspireSession via setting currentSessionId,
+      // but we still need to mirror analysis + ideas into the live editing state explicitly
+      // for the current render pass.
       setAnalysis(data.analysis);
       setIdeas(data.ideas || []);
       setShowAnalysis(true);
@@ -146,6 +177,7 @@ export function useInspirePageController() {
     }
   }, [
     addBackgroundTask,
+    addInspireSession,
     addToast,
     quantity,
     setAnalysis,
@@ -154,6 +186,7 @@ export function useInspirePageController() {
     setIsAnalyzing,
     setShowAnalysis,
     updateBackgroundTask,
+    uploadedFileName,
     uploadedImage,
     uploadedMime,
     userIdea,
@@ -261,8 +294,14 @@ export function useInspirePageController() {
   const handleApproveDesign = React.useCallback(
     async (index: number) => {
       const idea = ideas[index];
-      if (!idea || !idea.imageUrl || idea.savedDesignId) return;
+      if (!idea || !idea.imageUrl || idea.savedDesignId || idea.isApproving) return;
       const taskId = `inspire-approve-${index}`;
+
+      // Mark this specific idea as approving so the button can show a spinner.
+      // Each idea has its own flag, so multiple approvals can run concurrently.
+      setIdeas((prev) =>
+        prev.map((item, ideaIndex) => (ideaIndex === index ? { ...item, isApproving: true } : item)),
+      );
 
       try {
         addBackgroundTask({
@@ -308,7 +347,9 @@ export function useInspirePageController() {
         setApprovedIdeaIds((prev) => new Set([...prev, index]));
         setIdeas((prev) =>
           prev.map((item, ideaIndex) =>
-            ideaIndex === index ? { ...item, savedDesignId: Number(data.designId) } : item,
+            ideaIndex === index
+              ? { ...item, savedDesignId: Number(data.designId), isApproving: false }
+              : item,
           ),
         );
         await Promise.allSettled([fetchDesigns(), fetchStats(), fetchPublishedDesigns(true)]);
@@ -319,6 +360,11 @@ export function useInspirePageController() {
         });
         addToast("Design saved to Gallery! You can now push it to Printify.", "success");
       } catch (error: any) {
+        setIdeas((prev) =>
+          prev.map((item, ideaIndex) =>
+            ideaIndex === index ? { ...item, isApproving: false } : item,
+          ),
+        );
         updateBackgroundTask(taskId, {
           progress: 100,
           status: "error",
@@ -445,15 +491,24 @@ export function useInspirePageController() {
     onSetIdeaRefinement: setIdeaRefinement,
     onOpenGallery: openGallery,
     onOpenPublish: openPublish,
-    onDeepCleanIdea: handleDeepCleanIdea,
     onOpenBackgroundEditor: openBackgroundEditorForIdea,
+  };
+
+  // History strip props — passed to the new InspireSessionsHistory component.
+  const sessionsHistoryProps = {
+    sessions: inspireSessions,
+    currentSessionId,
+    onSelect: selectInspireSession,
+    onRemove: removeInspireSession,
   };
 
   return {
     analysisPanelProps,
     ideasGridProps,
-    showEmptyState: !uploadedImage && !isAnalyzing && ideas.length === 0,
+    // Don't show "empty state" if we have prior sessions to surface.
+    showEmptyState: !uploadedImage && !isAnalyzing && ideas.length === 0 && inspireSessions.length === 0,
     uploadPanelProps,
+    sessionsHistoryProps,
   };
 }
 

@@ -1,10 +1,11 @@
 import React from 'react';
 import { CheckCircle, RefreshCcw } from 'lucide-react';
-import { getThumbUrl } from './galleryHelpers';
+import { getPreviewSurfaceStyle, getThumbUrl, type GalleryPreviewSurfaceMode } from './galleryHelpers';
 
 type GalleryPublishedHistoryProps = {
   publishedDesigns: any[];
   hasMorePublished: boolean;
+  previewSurfaceModes: Record<number, GalleryPreviewSurfaceMode>;
   onLoadMore: () => void;
   onSelectDesign: (design: any) => void;
 };
@@ -12,10 +13,23 @@ type GalleryPublishedHistoryProps = {
 export function GalleryPublishedHistory({
   publishedDesigns,
   hasMorePublished,
+  previewSurfaceModes,
   onLoadMore,
   onSelectDesign,
 }: GalleryPublishedHistoryProps) {
   const [previewModes, setPreviewModes] = React.useState<Record<number, 'thumb' | 'raw' | 'failed'>>({});
+  // Track loaded image ids in state so re-renders don't reset opacity to 0
+  // (see GalleryApprovedGrid for the same fix + rationale — SSE-driven gallery
+  // refreshes were causing every published-history thumbnail to re-fade.)
+  const [loadedDesignIds, setLoadedDesignIds] = React.useState<Set<number>>(() => new Set());
+  const markDesignLoaded = React.useCallback((designId: number) => {
+    setLoadedDesignIds((prev) => {
+      if (prev.has(designId)) return prev;
+      const next = new Set(prev);
+      next.add(designId);
+      return next;
+    });
+  }, []);
 
   return (
     <div className="pt-4 mt-6 border-t border-white/5 flex flex-col flex-shrink-0">
@@ -36,13 +50,7 @@ export function GalleryPublishedHistory({
             >
               <div
                 className="aspect-square flex items-center justify-center"
-                style={{
-                  backgroundColor: "#f5f5f4",
-                  backgroundImage:
-                    "linear-gradient(45deg, rgba(24,24,27,0.06) 25%, transparent 25%), linear-gradient(-45deg, rgba(24,24,27,0.06) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(24,24,27,0.06) 75%), linear-gradient(-45deg, transparent 75%, rgba(24,24,27,0.06) 75%)",
-                  backgroundSize: "24px 24px",
-                  backgroundPosition: "0 0, 0 12px, 12px -12px, -12px 0px",
-                }}
+                style={getPreviewSurfaceStyle(previewSurfaceModes[design.id] || 'grey')}
               >
                 {(() => {
                   const previewMode = previewModes[design.id] || 'thumb';
@@ -57,14 +65,14 @@ export function GalleryPublishedHistory({
                       src={previewSrc}
                       loading="lazy"
                       className="w-full h-full object-contain transition-opacity duration-300"
-                      onLoad={(e) => (e.currentTarget.style.opacity = '1')}
+                      onLoad={() => markDesignLoaded(design.id)}
                       onError={() => {
                         setPreviewModes((prev) => ({
                           ...prev,
                           [design.id]: previewMode === 'thumb' && design.image_url ? 'raw' : 'failed',
                         }));
                       }}
-                      style={{ opacity: 0 }}
+                      style={{ opacity: loadedDesignIds.has(design.id) ? 1 : 0 }}
                       referrerPolicy="no-referrer"
                     />
                   );

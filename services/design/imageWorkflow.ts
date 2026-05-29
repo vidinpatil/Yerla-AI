@@ -212,9 +212,9 @@ export async function renderReviewedImageAttempt(context: ImageGenerationContext
   const fileName = `${sanitizedNiche}_${context.designId || "new"}_${Date.now()}.png`;
   const filePath = path.join(uploadsDir, fileName);
 
-  // Persist the raw Gemini PNG so export/deep-clean can re-process from the
-  // pristine source instead of stacking destructive passes on the already-
-  // processed gallery image.
+  // Persist the raw Gemini PNG so export and the Yerla Background Removal Tool can
+  // re-process from the pristine source instead of stacking destructive passes
+  // on the already-processed gallery image.
   saveOriginalImageNextTo(filePath, buffer);
 
   await processImage(buffer, {
@@ -592,15 +592,15 @@ export async function exportApprovedDesign(designId: number) {
   // they previewed and approved. Re-running cleanup here was damaging the
   // artwork. So: load the gallery image directly and use 'preserve' mode
   // (resize + metadata stamp only). The pristine *_original.png stays on
-  // disk so the gallery's manual "deep clean" button can still re-process
-  // from the source when the user explicitly wants aggressive cleanup.
+  // disk so the Yerla Background Removal Tool can re-process from the source when
+  // the user wants to manually adjust the background.
   const galleryBuffer = loadImageBufferFromUrlSupport(designInfo.image_url);
   if (!galleryBuffer || galleryBuffer.length < 5000) {
     throw new Error("Image buffer missing or too small");
   }
   const buffer = galleryBuffer;
   // Track whether a pristine original exists so we can mirror it next to the
-  // approved file (gallery deep-clean still works on /approved/ URLs).
+  // approved file (Yerla Background Removal Tool still works on /approved/ URLs).
   const originalBuffer = loadOriginalImageBufferFromUrl(designInfo.image_url);
 
   let sanitizedKeyword = "design";
@@ -633,16 +633,16 @@ export async function exportApprovedDesign(designId: number) {
     exportPath,
     // 'preserve' = no background removal. The gallery image was already
     // cleaned at generation time; this just resizes + adds metadata for
-    // export. If a buyer wants a more aggressive cleanup, they can use the
-    // gallery's "Deep Clean" button which re-processes from the pristine
-    // original via deepCleanImage().
+    // export. If a user wants to adjust the background manually, they can
+    // open the Yerla Background Removal Tool which re-processes from the pristine
+    // original.
     cleanupMode: "preserve",
   });
 
-  // Mirror the pristine source next to the approved file so the gallery
-  // deep-clean button on /approved/ URLs still has a clean source to re-
+  // Mirror the pristine source next to the approved file so the Yerla
+  // Background Editor on /approved/ URLs still has a clean source to re-
   // process from. Without this, an approved design loses access to the
-  // optional aggressive cleanup path.
+  // manual cleanup path.
   if (originalBuffer) {
     saveOriginalImageNextTo(exportPath, originalBuffer);
   }
@@ -1068,46 +1068,3 @@ export async function finalizeBatchImage(
   return imageUrl;
 }
 
-export async function deepCleanImage(designId: number) {
-  const design = db.prepare("SELECT * FROM designs WHERE id = ?").get(designId) as any;
-  if (!design?.image_url) throw new Error("No image to clean");
-
-  // Prefer the pristine *_original.png so deep-clean does not stack a second
-  // destructive pass on an already-cleaned image. Fall back to the current
-  // gallery image only for legacy designs that predate original-preservation.
-  const originalBuffer = loadOriginalImageBufferFromUrl(design.image_url);
-  const buffer = originalBuffer || loadImageBufferFromUrlSupport(design.image_url);
-  if (!buffer) throw new Error("Could not load image buffer");
-
-  const fileName = design.image_url.split("/").pop();
-  const filePath = path.join(uploadsDir, fileName);
-
-  // This will run the Triple-Engine Precision Pipeline (processImage)
-  await processImage(buffer, {
-    aspectRatio: design.aspect_ratio || "1:1",
-    exportPath: filePath,
-    cleanupMode: "precision",
-  });
-
-  log("info", "DESIGNS", `Design ${designId} deep cleaned using Triple-Engine Pipeline${originalBuffer ? " from pristine source" : ""}`);
-  return design.image_url;
-}
-
-export async function deepCleanImageByUrl(imageUrl: string) {
-  const originalBuffer = loadOriginalImageBufferFromUrl(imageUrl);
-  const buffer = originalBuffer || loadImageBufferFromUrlSupport(imageUrl);
-  if (!buffer) throw new Error("Could not load image buffer");
-
-  const fileName = imageUrl.split("/").pop();
-  const filePath = path.join(uploadsDir, fileName);
-
-  // This will run the Triple-Engine Precision Pipeline (processImage)
-  await processImage(buffer, {
-    aspectRatio: "1:1", // Default for unapproved ideas
-    exportPath: filePath,
-    cleanupMode: "precision",
-  });
-
-  log("info", "DESIGNS", `Image at ${imageUrl} deep cleaned using Triple-Engine Pipeline${originalBuffer ? " from pristine source" : ""}`);
-  return imageUrl;
-}

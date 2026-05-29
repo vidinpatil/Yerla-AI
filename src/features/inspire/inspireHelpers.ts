@@ -24,6 +24,47 @@ export function getRiskColor(risk: string) {
   return "bg-red-500/10 text-red-400 border-red-500/20";
 }
 
+// Resize a base64 image down to a small square thumbnail for persistence in localStorage.
+// localStorage caps ~5-10MB per origin, so storing full-size base64 uploads would blow that
+// after ~5 sessions. A 240×240 JPEG thumbnail at quality 0.78 is typically 8-25 KB — fine
+// to keep dozens of sessions in history. Returns "" on failure so callers can fall back
+// to displaying just the filename.
+export async function makeInspireThumbnail(
+  base64DataUrl: string,
+  maxDim = 240,
+): Promise<string> {
+  if (!base64DataUrl) return "";
+
+  return new Promise((resolve) => {
+    try {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return resolve("");
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", 0.78));
+        } catch {
+          resolve("");
+        }
+      };
+      img.onerror = () => resolve("");
+      const src = base64DataUrl.startsWith("data:")
+        ? base64DataUrl
+        : `data:image/png;base64,${base64DataUrl}`;
+      img.src = src;
+    } catch {
+      resolve("");
+    }
+  });
+}
+
 export function reconcileInspireIdeasWithDesigns(ideas: any[], designs: any[]) {
   let changed = false;
 

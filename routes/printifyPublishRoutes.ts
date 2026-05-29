@@ -16,6 +16,35 @@ import {
 } from "../services/printify/publishTargets.ts";
 import { normalizeSeoOverridesForTemplates } from "../services/printify/seoOverrides.ts";
 
+function classifySeoPreviewFailure(message: string) {
+  const lower = String(message || "").toLowerCase();
+  // 429: quota or rate-limit. These come back from gemini.ts when all keys are out of budget.
+  // Distinguished from 503 (model overloaded) because the user's action is different:
+  // 429 means "wait until midnight / add more keys", 503 means "retry in a few minutes".
+  if (
+    /daily quota|reached daily quota|quota exhausted|all .* api keys are rate limited|no verified active|no active api key|resource_exhausted|exhausted/.test(lower)
+  ) {
+    return { status: 429, code: "seo_quota_exhausted", retryAfterSeconds: 3600 };
+  }
+  if (/rate limited|rate limit/.test(lower)) {
+    return { status: 429, code: "seo_rate_limited", retryAfterSeconds: 60 };
+  }
+  if (/overloaded|503|service unavailable|high demand|currently unavailable/.test(lower)) {
+    return { status: 503, code: "seo_model_unavailable", retryAfterSeconds: 30 };
+  }
+  // Add "operation was aborted" + "deadline exceeded" (Google's slow-response signals)
+  // to the timeout class. Without this, slow-but-not-rejected attempts fall through to
+  // generic 500, which the UI shows as "SEO generation failed" instead of the more
+  // accurate "SEO preview timed out — try again".
+  if (/timed out|timeout|operation was aborted|deadline exceeded|deadline_exceeded/.test(lower)) {
+    return { status: 504, code: "seo_timeout", retryAfterSeconds: 30 };
+  }
+  if (/high-quality seo draft unavailable|image seo analysis unavailable/.test(lower)) {
+    return { status: 422, code: "seo_quality_rejected" };
+  }
+  return { status: 500, code: "seo_preview_failed" };
+}
+
 function parseIdList(input: unknown) {
   if (Array.isArray(input)) {
     return Array.from(new Set(input.map((value) => Number(value)).filter((value) => Number.isFinite(value) && value > 0)));
@@ -94,7 +123,11 @@ export function registerPrintifyPublishRoutes(router: Router) {
       if (/not found/i.test(message)) {
         return res.status(404).json({ error: message });
       }
-      res.status(500).json({ error: message });
+      const failure = classifySeoPreviewFailure(message);
+      if (failure.retryAfterSeconds) {
+        res.set("Retry-After", String(failure.retryAfterSeconds));
+      }
+      res.status(failure.status).json({ error: message, code: failure.code });
     }
   });
 

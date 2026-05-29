@@ -3,6 +3,8 @@ import { useStore } from '../store/useStore';
 import { SettingsAppearanceSection } from '../features/settings/SettingsAppearanceSection';
 import { SettingsAiAccessSection } from '../features/settings/SettingsAiAccessSection';
 import { SettingsApiSection } from '../features/settings/SettingsApiSection';
+import { SettingsSeoModelsSection } from '../features/settings/SettingsSeoModelsSection';
+import { SettingsBackupRestoreSection } from '../features/settings/SettingsBackupRestoreSection';
 import { SettingsMaintenanceSection } from '../features/settings/SettingsMaintenanceSection';
 import { SettingsDiagnosticsSection } from '../features/settings/SettingsDiagnosticsSection';
 import { SettingsCacheDialog } from '../features/settings/SettingsCacheDialog';
@@ -74,6 +76,10 @@ export default function Settings() {
     handleDeleteKey,
     handleClearInvalidKeys,
     handleTestKey,
+    clearInvalidConfirmOpen,
+    clearingInvalid,
+    dismissClearInvalidKeys,
+    confirmClearInvalidKeys,
   } = useSettingsApiKeys({
     addToast,
     newKey,
@@ -99,6 +105,9 @@ export default function Settings() {
     handleCreateAiAccessKey,
     handleRevokeAiAccessKey,
     handleDeleteAiAccessKey,
+    pendingAction: pendingAiKeyAction,
+    confirmPendingAction: confirmAiKeyAction,
+    dismissPendingAction: dismissAiKeyAction,
   } = useSettingsAiAccess(addToast);
 
   const {
@@ -224,7 +233,13 @@ export default function Settings() {
         testingKeyIds={testingKeyIds}
         handleTestKey={handleTestKey}
         handleDeleteKey={handleDeleteKey}
+        clearInvalidConfirmOpen={clearInvalidConfirmOpen}
+        clearingInvalid={clearingInvalid}
+        onDismissClearInvalid={dismissClearInvalidKeys}
+        onConfirmClearInvalid={confirmClearInvalidKeys}
       />
+
+      <SettingsSeoModelsSection />
 
       <SettingsAiAccessSection
         aiAccess={aiAccess}
@@ -242,13 +257,19 @@ export default function Settings() {
         handleRevokeAiAccessKey={handleRevokeAiAccessKey}
         handleDeleteAiAccessKey={handleDeleteAiAccessKey}
         handleCopyText={copyText}
+        pendingAction={pendingAiKeyAction}
+        onConfirmPendingAction={confirmAiKeyAction}
+        onDismissPendingAction={dismissAiKeyAction}
       />
 
-      <SettingsMaintenanceSection
+      <SettingsBackupRestoreSection
         handleBackup={handleBackup}
         backupStatus={backupStatus}
         restoring={restoring}
         handleRestore={handleRestore}
+      />
+
+      <SettingsMaintenanceSection
         openCacheDialog={openCacheDialog}
         openFullResetDialog={openFullResetDialog}
         printifyConfig={printifyConfig}

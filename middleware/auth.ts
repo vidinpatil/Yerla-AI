@@ -8,6 +8,7 @@
  * Skipped for:
  *   - /api/external/health                    (public health check)
  *   - /api/external/openapi.json              (public API schema)
+ *   - /api/external/endpoints                 (public human-readable API index)
  *   - /api/external/access-keys/bootstrap     (master-secret bootstrap)
  */
 
@@ -16,10 +17,14 @@ import { hasScope, validateApiKey } from "../services/apiKeyAuth.ts";
 import { checkRateLimit } from "../services/apiRateLimiter.ts";
 import { log } from "../services/logger.ts";
 
-// Routes that are always public (no auth required)
+// Routes that are always public (no auth required). The OpenAPI schema and human
+// index are kept public so a fresh LLM client can discover the API surface BEFORE
+// the user hands it a bearer token. Every other endpoint still enforces auth +
+// scope checks below.
 const PUBLIC_PATHS = new Set([
   "/api/external/health",
   "/api/external/openapi.json",
+  "/api/external/endpoints",
 ]);
 
 // Routes only accessible with the master secret (admin bootstrap)

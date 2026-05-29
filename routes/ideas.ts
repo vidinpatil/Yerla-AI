@@ -10,6 +10,7 @@ import { DesignService } from "../services/designService.ts";
 import { AutomationService } from "../services/automationService.ts";
 import { callTextGemini, getSpeedMode } from "../services/gemini.ts";
 import { approvedDesignsDir, uploadsDir } from "../services/paths.ts";
+import { invalidateSeoPreviewCache } from "../services/printify/seoPreviewCache.ts";
 import { canonicalizeSloganForDedupe, safeJsonParse } from "../services/utils.ts";
 import { saveOriginalImageNextTo } from "../services/design/imageSupport.ts";
 import { buildPrompt, styleNames } from "../src/constants/styleGuide.ts";
@@ -17,8 +18,10 @@ import { checkTrademark } from "./keys.ts";
 
 const router = Router();
 const DEFAULT_SAFER_STYLE = "Clean Typography";
+const MANUAL_UPLOAD_STYLE = "Manual Upload";
+const MANUAL_UPLOAD_PROMPT = "Manual uploaded design.";
 const DESIGN_WITH_CONTEXT_SELECT = `
-  SELECT d.*, k.phrase as niche, COALESCE(d.niche_branch, k.niche_branch, k.phrase) as niche_branch,
+  SELECT d.*, COALESCE(k.phrase, d.niche_branch, d.idea, 'Manual Upload') as niche, COALESCE(d.niche_branch, k.niche_branch, k.phrase, d.idea) as niche_branch,
          COALESCE(d.branch_family, k.branch_family) as branch_family,
          COALESCE(d.buyer_hook, k.buyer_hook) as buyer_hook,
          COALESCE(d.commercial_angle, k.commercial_angle) as commercial_angle,
@@ -38,6 +41,17 @@ function normalizeOptionalText(value: any) {
   return normalized || null;
 }
 
+function deriveManualUploadIdea(fileName: string, explicitIdea?: string) {
+  const fromIdea = String(explicitIdea || "").replace(/\s+/g, " ").trim();
+  if (fromIdea) return fromIdea;
+  const stem = path.parse(String(fileName || "manual-design")).name;
+  const normalized = stem
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return normalized || `Manual Design ${Date.now()}`;
+}
+
 function hydrateDesignRow(row: any) {
   if (!row) return row;
   const review = safeJsonParse(row.image_quality_review_json, null);
@@ -50,6 +64,97 @@ function hydrateDesignRow(row: any) {
           reasons: Array.isArray(review.reasons) ? review.reasons.map((value: any) => String(value || "").trim()).filter(Boolean) : [],
         }
       : null,
+  };
+}
+
+async function persistUploadedDesignImage(
+  design: any,
+  body: any,
+  options: { preserveApprovedStatus?: boolean } = {},
+) {
+  const id = Number(design?.id || 0);
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new Error("Invalid design id");
+  }
+
+  const rawBase64 = String(body?.imageBase64 || "").trim();
+  if (!rawBase64) {
+    throw new Error("imageBase64 is required");
+  }
+
+  const cleanedBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
+  const inputBuffer = Buffer.from(cleanedBase64, "base64");
+  if (!inputBuffer.length) {
+    throw new Error("Uploaded image is empty or invalid");
+  }
+
+  const backgroundEditorApplied = Boolean(body?.backgroundEditorApplied);
+  const preserveApprovedStatus = Boolean(options.preserveApprovedStatus ?? body?.preserveApprovedStatus);
+  const normalizedBuffer = await sharp(inputBuffer).rotate().png().toBuffer();
+
+  const shouldKeepApproved = preserveApprovedStatus && String(design.status || "").toLowerCase() === "approved";
+  const fileName = shouldKeepApproved
+    ? `approved_edit_${id}_${Date.now()}.png`
+    : `manual_upload_${id}_${Date.now()}.png`;
+  const filePath = path.join(shouldKeepApproved ? approvedDesignsDir : uploadsDir, fileName);
+  await fs.promises.writeFile(filePath, normalizedBuffer);
+  saveOriginalImageNextTo(filePath, normalizedBuffer);
+
+  if (shouldKeepApproved) {
+    db.prepare(`
+      UPDATE designs
+      SET image_url = ?,
+          exported_path = ?,
+          status = 'approved',
+          image_quality_state = 'ready',
+          image_quality_score = 100,
+          image_quality_review_json = ?,
+          image_quality_retry_count = 0,
+          background_editor_applied = ?
+      WHERE id = ?
+    `).run(
+      `/approved/${fileName}`,
+      filePath,
+      JSON.stringify({
+        overallScore: 100,
+        state: "ready",
+        reasons: ["Manual background editor saved back to the approved gallery image."],
+      }),
+      backgroundEditorApplied ? 1 : 0,
+      id,
+    );
+  } else {
+    DesignService.persistDesignImageOutcome({
+      designId: id,
+      imageUrl: `/generated/${fileName}`,
+      aspectRatio: String(design.aspect_ratio || "1:1"),
+      review: null,
+      retryCount: Number(design.image_quality_retry_count || 0),
+      status: "pending",
+      backgroundEditorApplied,
+    });
+    db.prepare(`
+      UPDATE designs
+      SET image_quality_state = 'ready',
+          image_quality_score = 100,
+          image_quality_review_json = ?,
+          image_quality_retry_count = 0,
+          background_editor_applied = ?
+      WHERE id = ?
+    `).run(
+      JSON.stringify({
+        overallScore: 100,
+        state: "ready",
+        reasons: ["Manual upload accepted without the AI image-quality gate."],
+      }),
+      backgroundEditorApplied ? 1 : 0,
+      id,
+    );
+  }
+
+  return {
+    imageUrl: shouldKeepApproved ? `/approved/${fileName}` : `/generated/${fileName}`,
+    shouldKeepApproved,
   };
 }
 
@@ -445,6 +550,65 @@ router.post("/designs", (req, res) => {
   }
 });
 
+router.post("/designs/manual-upload", async (req, res) => {
+  let designId: number | null = null;
+  try {
+    const fileName = String(req.body?.fileName || "").trim();
+    if (!fileName) {
+      return res.status(400).json({ error: "fileName is required" });
+    }
+
+    const imageBase64 = String(req.body?.imageBase64 || "").trim();
+    if (!imageBase64) {
+      return res.status(400).json({ error: "imageBase64 is required" });
+    }
+
+    const idea = deriveManualUploadIdea(fileName, req.body?.idea);
+    const prompt = normalizeOptionalText(req.body?.prompt) || MANUAL_UPLOAD_PROMPT;
+    const productType = normalizeOptionalText(req.body?.productType);
+    const style = normalizeOptionalText(req.body?.style) || MANUAL_UPLOAD_STYLE;
+    const creativeDirection = normalizeOptionalText(req.body?.creative_direction) || "Manual uploaded design awaiting approval.";
+    const branchFamily = normalizeOptionalText(req.body?.branch_family) || "Manual Upload";
+    const buyerHook = normalizeOptionalText(req.body?.buyer_hook) || "Manual upload waiting for optional cleanup and approval.";
+
+    const result = db.prepare(`
+      INSERT INTO designs (
+        keyword_id, idea, niche_branch, branch_family, buyer_hook, style,
+        creative_direction, style_reason, prompt, aspect_ratio, status,
+        originality_score, trademark_risk, brief_score, composition_layout
+      )
+      VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, '1:1', 'pending', ?, 'Low', ?, ?)
+    `).run(
+      idea,
+      normalizeOptionalText(req.body?.niche_branch) || idea,
+      branchFamily,
+      buyerHook,
+      style,
+      creativeDirection,
+      normalizeOptionalText(req.body?.style_reason) || "Manual upload routed into the normal approval workflow.",
+      productType ? `${prompt}\nProduct type: ${productType}.` : prompt,
+      Number(req.body?.originality_score ?? 0.5) || 0.5,
+      Number(req.body?.brief_score ?? 0.5) || 0.5,
+      normalizeOptionalText(req.body?.composition_layout),
+    );
+
+    designId = Number(result.lastInsertRowid);
+    const design = getDesignWithContext(designId);
+    await persistUploadedDesignImage(design, req.body);
+
+    const inserted = getDesignWithContext(designId);
+    emitDataUpdate({ stats: true, designs: true, reason: "design_manual_uploaded" });
+    AutomationService.notifyManualImageUploaded(designId);
+    log("info", "DESIGNS", `Manual design uploaded ${designId}`);
+    res.json(inserted);
+  } catch (error: any) {
+    if (designId) {
+      db.prepare("DELETE FROM designs WHERE id = ?").run(designId);
+    }
+    res.status(500).json({ error: error.message || "Failed to create manual upload design" });
+  }
+});
+
 router.get("/designs", (req, res) => {
   const { keyword_id, status, limit = 50, offset = 0 } = req.query;
   let query = `${DESIGN_WITH_CONTEXT_SELECT} WHERE 1=1`;
@@ -466,12 +630,33 @@ router.get("/designs", (req, res) => {
   res.json(designs);
 });
 
-// Paginated Published Designs (Special horizontal list bottom)
+// Paginated Published Designs (Special horizontal list bottom).
+// "Published History" only shows designs that ACTUALLY have at least one successful
+// Printify draft — not every approved design in the gallery. The truth source is
+// printify_jobs.template_results (a JSON array): a design counts as published when
+// there's a complete job row with at least one entry whose `status === "success"`
+// AND has a non-empty `product_id`. This matches the canonical check at
+// services/printify/publishTargets.ts:40. We approximate the JSON inspection in SQL
+// with two LIKE clauses against the stringified column — JSON.stringify writes
+// `"status":"success"` and `"product_id":"…"` in a stable, whitespace-free form
+// so the match is reliable in practice.
 router.get("/designs/published", (req, res) => {
   const limit = parseInt(req.query.limit as string) || 50;
   const page = parseInt(req.query.page as string) || 1;
   const offset = (page - 1) * limit;
-  
+
+  const publishedFilter = `
+    d.status = 'approved'
+    AND d.exported_path IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM printify_jobs pj
+      WHERE pj.design_id = d.id
+        AND pj.status = 'complete'
+        AND pj.template_results LIKE '%"status":"success"%'
+        AND pj.template_results LIKE '%"product_id":%'
+    )
+  `;
+
   const designs = (db.prepare(`
     SELECT d.*, k.phrase as niche, COALESCE(d.niche_branch, k.niche_branch, k.phrase) as niche_branch,
            COALESCE(d.branch_family, k.branch_family) as branch_family,
@@ -482,16 +667,16 @@ router.get("/designs/published", (req, res) => {
     FROM designs d
     LEFT JOIN keywords k ON k.id = d.keyword_id
     LEFT JOIN trends t ON t.id = k.trend_id
-    WHERE d.status = 'approved' AND d.exported_path IS NOT NULL
-    ORDER BY d.created_at DESC 
+    WHERE ${publishedFilter}
+    ORDER BY d.created_at DESC
     LIMIT ? OFFSET ?
   `).all(limit, offset) as any[]).map(hydrateDesignRow);
 
   const total = db.prepare(`
-    SELECT COUNT(*) as count FROM designs 
-    WHERE status = 'approved' AND exported_path IS NOT NULL
+    SELECT COUNT(*) as count FROM designs d
+    WHERE ${publishedFilter}
   `).get() as { count: number };
-  
+
   res.json({
     designs,
     total: total.count,
@@ -695,90 +880,18 @@ router.post("/designs/:id/upload-image", async (req, res) => {
       return res.status(404).json({ error: "Design not found" });
     }
 
-    const rawBase64 = String(req.body?.imageBase64 || "").trim();
-    if (!rawBase64) {
-      return res.status(400).json({ error: "imageBase64 is required" });
-    }
-
-    const cleanedBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
-    const inputBuffer = Buffer.from(cleanedBase64, "base64");
-    if (!inputBuffer.length) {
-      return res.status(400).json({ error: "Uploaded image is empty or invalid" });
-    }
-    const backgroundEditorApplied = Boolean(req.body?.backgroundEditorApplied);
-    const preserveApprovedStatus = Boolean(req.body?.preserveApprovedStatus);
-
-    const normalizedBuffer = await sharp(inputBuffer)
-      .rotate()
-      .png()
-      .toBuffer();
-
-    const shouldKeepApproved = preserveApprovedStatus && String(design.status || "").toLowerCase() === "approved";
-    const fileName = shouldKeepApproved
-      ? `approved_edit_${id}_${Date.now()}.png`
-      : `manual_upload_${id}_${Date.now()}.png`;
-    const filePath = path.join(shouldKeepApproved ? approvedDesignsDir : uploadsDir, fileName);
-    await fs.promises.writeFile(filePath, normalizedBuffer);
-    saveOriginalImageNextTo(filePath, normalizedBuffer);
-
-    if (shouldKeepApproved) {
-      db.prepare(`
-        UPDATE designs
-        SET image_url = ?,
-            exported_path = ?,
-            status = 'approved',
-            image_quality_state = 'ready',
-            image_quality_score = 100,
-            image_quality_review_json = ?,
-            image_quality_retry_count = 0,
-            background_editor_applied = ?
-        WHERE id = ?
-      `).run(
-        `/approved/${fileName}`,
-        filePath,
-        JSON.stringify({
-          overallScore: 100,
-          state: "ready",
-          reasons: ["Manual background editor saved back to the approved gallery image."],
-        }),
-        backgroundEditorApplied ? 1 : 0,
-        id,
-      );
-    } else {
-      DesignService.persistDesignImageOutcome({
-        designId: id,
-        imageUrl: `/generated/${fileName}`,
-        aspectRatio: String(design.aspect_ratio || "1:1"),
-        review: null,
-        retryCount: Number(design.image_quality_retry_count || 0),
-        status: "pending",
-        backgroundEditorApplied,
-      });
-      db.prepare(`
-        UPDATE designs
-        SET image_quality_state = 'ready',
-            image_quality_score = 100,
-            image_quality_review_json = ?,
-            image_quality_retry_count = 0,
-            background_editor_applied = ?
-        WHERE id = ?
-      `).run(
-        JSON.stringify({
-          overallScore: 100,
-          state: "ready",
-          reasons: ["Manual upload accepted without the AI image-quality gate."],
-        }),
-        backgroundEditorApplied ? 1 : 0,
-        id,
-      );
-    }
+    const { imageUrl } = await persistUploadedDesignImage(design, req.body, {
+      preserveApprovedStatus: Boolean(req.body?.preserveApprovedStatus),
+    });
 
     emitDataUpdate({ stats: true, designs: true, reason: "design_image_uploaded_manual" });
     AutomationService.notifyManualImageUploaded(id);
     log("info", "DESIGNS", `Manual image uploaded for design ${id}`);
-    res.json({ success: true, imageUrl: shouldKeepApproved ? `/approved/${fileName}` : `/generated/${fileName}` });
+    res.json({ success: true, imageUrl });
   } catch (error: any) {
-    res.status(500).json({ error: error.message || "Failed to upload manual image" });
+    const message = error?.message || "Failed to upload manual image";
+    const status = /required|empty|invalid/i.test(message) ? 400 : 500;
+    res.status(status).json({ error: message });
   }
 });
 
@@ -808,16 +921,6 @@ router.post("/designs/:id/reject", (req, res) => {
   res.json({ success: true });
 });
 
-router.post("/designs/:id/deep-clean", async (req, res) => {
-  try {
-    const result = await DesignService.deepCleanImage(Number(req.params.id));
-    emitDataUpdate({ stats: true, designs: true, publishedDesigns: true, reason: "design_deep_cleaned" });
-    res.json({ success: true, imageUrl: result });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
 router.patch("/designs/:id", (req, res) => {
   const { refinement_text, composition_layout } = req.body;
   const { id } = req.params;
@@ -833,10 +936,107 @@ router.patch("/designs/:id", (req, res) => {
   res.json({ success: true });
 });
 
+// Safely delete one design file from disk. Only files inside the project's data
+// directories (approvedDesignsDir / uploadsDir) are touched. Anything else is
+// refused — protects against accidentally unlinking unrelated files if a bad
+// path ever lands in image_url/exported_path.
+function safeDeleteDesignFile(filePath: string | null | undefined) {
+  if (!filePath || typeof filePath !== "string") return;
+  let absPath: string;
+  try {
+    const trimmed = filePath.split("?")[0].split("#")[0].trim();
+    if (!trimmed) return;
+    if (trimmed.startsWith("/approved/") || trimmed.startsWith("approved/")) {
+      absPath = path.join(approvedDesignsDir, path.basename(trimmed));
+    } else if (trimmed.startsWith("/generated/") || trimmed.startsWith("generated/")) {
+      absPath = path.join(uploadsDir, path.basename(trimmed));
+    } else if (path.isAbsolute(trimmed)) {
+      absPath = path.resolve(trimmed);
+    } else {
+      absPath = path.resolve(trimmed);
+    }
+  } catch {
+    return;
+  }
+
+  // Must be inside one of our two known design-file directories.
+  const safeRoots = [path.resolve(approvedDesignsDir), path.resolve(uploadsDir)];
+  const isInSafeDir = safeRoots.some((root) => absPath.startsWith(root + path.sep) || absPath === root);
+  if (!isInSafeDir) {
+    log("warn", "DESIGNS", `Refusing to delete file outside known data dirs: ${absPath}`);
+    return;
+  }
+
+  try {
+    if (fs.existsSync(absPath)) {
+      fs.unlinkSync(absPath);
+    }
+  } catch (err: any) {
+    // File-deletion failures should NOT block the DB cleanup — log and move on.
+    log("warn", "DESIGNS", `Could not delete file ${absPath}: ${err?.message || err}`);
+  }
+}
+
+// Full design deletion. Removes the row, the image file(s) from disk, related
+// printify_jobs + batch_image_jobs, and any in-memory SEO preview cache for the
+// design. Refuses to run if a publish job is currently active for the design
+// (so we don't tear the design out from under a worker mid-job).
 router.delete("/designs/:id", (req, res) => {
-  db.prepare("DELETE FROM designs WHERE id = ?").run(req.params.id);
+  const designId = Number(req.params.id);
+  if (!Number.isFinite(designId) || designId <= 0) {
+    return res.status(400).json({ error: "Invalid design ID" });
+  }
+
+  const design = db.prepare(
+    "SELECT id, image_url, exported_path FROM designs WHERE id = ?"
+  ).get(designId) as { id: number; image_url?: string; exported_path?: string } | undefined;
+
+  if (!design) {
+    return res.status(404).json({ error: "Design not found" });
+  }
+
+  // Block deletion if a publish job is in progress for this design — pulling
+  // the design row out mid-flight would crash the worker. The user can either
+  // wait for the job to finish/fail, or cancel the queue entry first.
+  const activeJob = db.prepare(
+    "SELECT id, status FROM printify_jobs WHERE design_id = ? AND status NOT IN ('complete', 'error', 'retried') LIMIT 1"
+  ).get(designId) as { id: number; status: string } | undefined;
+  if (activeJob) {
+    return res.status(409).json({
+      error: `This design has an active publish job (status: ${activeJob.status}). Wait for it to finish or fail, then try again.`,
+      activeJobId: activeJob.id,
+    });
+  }
+
+  // Image files: best-effort delete (we still proceed with DB cleanup if file is gone).
+  safeDeleteDesignFile(design.image_url);
+  safeDeleteDesignFile(design.exported_path);
+
+  // Related rows: delete in reverse-FK order even though SQLite isn't enforcing FKs here.
+  const batchDeleted = db.prepare("DELETE FROM batch_image_jobs WHERE design_id = ?").run(designId).changes;
+  const jobsDeleted = db.prepare("DELETE FROM printify_jobs WHERE design_id = ?").run(designId).changes;
+  const designDeleted = db.prepare("DELETE FROM designs WHERE id = ?").run(designId).changes;
+
+  // Clear any cached SEO preview for this design — otherwise a re-uploaded design
+  // with the same ID slot (rare but possible if SQLite recycles) could serve stale SEO.
+  try {
+    invalidateSeoPreviewCache(designId);
+  } catch (err: any) {
+    log("warn", "DESIGNS", `SEO cache invalidation skipped: ${err?.message || err}`);
+  }
+
+  log("info", "DESIGNS", `Deleted design ${designId}`, {
+    designDeleted,
+    jobsDeleted,
+    batchDeleted,
+  });
+
   emitDataUpdate({ stats: true, designs: true, publishedDesigns: true, reason: "design_deleted" });
-  res.json({ success: true });
+  res.json({
+    success: true,
+    designId,
+    removed: { design: designDeleted, jobs: jobsDeleted, batchJobs: batchDeleted },
+  });
 });
 
 export default router;

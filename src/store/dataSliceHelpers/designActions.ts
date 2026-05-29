@@ -33,7 +33,6 @@ export function createDesignActions(
   DataSlice,
   | "handleGenerateIdeas"
   | "handleGenerateImage"
-  | "handleDeepClean"
   | "setDesignRefinement"
   | "handleGenerateSaferVariant"
   | "handleGenerateAllImages"
@@ -353,59 +352,6 @@ export function createDesignActions(
         };
       } finally {
         slowTimers.forEach((timer) => window.clearTimeout(timer));
-        setProcessingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(design.id);
-          return next;
-        });
-      }
-    },
-
-    handleDeepClean: async (design) => {
-      const { addToast, fetchDesigns, fetchPublishedDesigns, setProcessingIds, addBackgroundTask, updateBackgroundTask } = get();
-      const taskId = `deep-clean-${design.id}`;
-      addBackgroundTask({
-        id: taskId,
-        name: `Deep Clean: ${design.idea}`,
-        progress: 15,
-        status: "active",
-        message: "Preparing image cleanup...",
-      });
-      setProcessingIds((prev) => new Set(prev).add(design.id));
-      try {
-        updateBackgroundTask(taskId, {
-          progress: 55,
-          message: "Running precision background cleanup...",
-        });
-        const res = await fetchWithRetry(`/api/designs/${design.id}/deep-clean`, {
-          method: "POST",
-        });
-        if (!res.ok) {
-          const err = await res.json();
-          throw new Error(err.error || err.message || "Failed to deep clean image");
-        }
-        updateBackgroundTask(taskId, {
-          progress: 90,
-          message: "Refreshing cleaned image...",
-        });
-        addToast("Image deep cleaned successfully!", "success");
-        await fetchDesigns();
-        if (design.status === "approved") {
-          await fetchPublishedDesigns(true);
-        }
-        updateBackgroundTask(taskId, {
-          progress: 100,
-          status: "complete",
-          message: "Deep clean finished.",
-        });
-      } catch (error: any) {
-        updateBackgroundTask(taskId, {
-          progress: 100,
-          status: "error",
-          message: error.message || "Deep clean failed.",
-        });
-        addToast(error.message, "error");
-      } finally {
         setProcessingIds((prev) => {
           const next = new Set(prev);
           next.delete(design.id);

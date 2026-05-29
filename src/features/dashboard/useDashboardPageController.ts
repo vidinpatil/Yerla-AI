@@ -24,6 +24,11 @@ export function useDashboardPageController() {
     SPRING_CONFIG,
   } = useStore();
 
+  // Note: data refresh on tab switch is handled centrally in App.tsx via
+  // refreshActiveTabData(activeTab). SSE keeps everything in sync after that.
+  // We intentionally do NOT fire another batch of fetches here — doing so
+  // doubled every dashboard navigation's network cost.
+
   const safeApiKeys = React.useMemo(() => (Array.isArray(apiKeys) ? apiKeys : []), [apiKeys]);
   const now = new Date();
   const batchPendingJobs = React.useMemo(

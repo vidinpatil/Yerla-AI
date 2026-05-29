@@ -1,4 +1,4 @@
-export type Tab = 'dashboard' | 'trends' | 'keywords' | 'generation' | 'gallery' | 'printify' | 'automation' | 'inspire' | 'settings';
+export type Tab = 'dashboard' | 'trends' | 'keywords' | 'generation' | 'uploads' | 'gallery' | 'printify' | 'automation' | 'inspire' | 'settings';
 
 export interface DesignAnalysis {
   visual_style: string;
@@ -39,6 +39,9 @@ export interface InspiredIdea {
   trademark_reason?: string;
   imageUrl?: string;
   isGeneratingImage?: boolean;
+  // True while the Approve & Save action is in flight. Per-idea so multiple
+  // approvals can run concurrently and each shows its own spinner.
+  isApproving?: boolean;
   refinementText?: string; // New field for interactive refinement
   generatedDesignId?: number;
   queuedBatchJobId?: string | null;
@@ -157,7 +160,7 @@ export interface Keyword {
 
 export interface Design {
   id: number;
-  keyword_id: number;
+  keyword_id: number | null;
   product_type?: string;
   idea: string;
   niche_branch?: string;
@@ -478,6 +481,18 @@ export interface SystemHealth {
   pendingBatchJobs?: number;
   failedPrintifyJobs?: number;
   envGeminiKey?: string;
+  runtime?: {
+    mode: 'development' | 'production' | 'tauri' | string;
+    appRoot: string;
+    dataRoot: string;
+    distDir: string;
+    backgroundRemoval?: {
+      browserEngine: string;
+      browserAssets: string;
+      localServerUrl: string;
+      localServerTimeoutMs: number;
+    };
+  };
   error?: string;
 }
 

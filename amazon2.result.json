@@ -1,0 +1,84 @@
+{
+  "designId": 4266,
+  "templateId": 7,
+  "templateName": "s",
+  "storeId": 1,
+  "marketplace": "amazon",
+  "productType": "Unisex T-Shirt",
+  "seo": {
+    "title": "Hedgehog Weightlifting Print T-Shirt, Cute Woodland Animal Circus Act Tee, Playful Animal Acrobatics Gift",
+    "description": "For kids and animal lovers, discover the unique graphic tee that showcases a delightful woodland circus act. This charming t-shirt features a whimsical textured illustration of stacked animals in a central composition, bringing playful animal acrobatics to life. Observe a determined hedgehog weightlifting, a musical raccoon banjo player, a scholarly owl reading a book, an elegant mouse ballerina, and a skilled bear balancing a ball. The artwork is rich with warm brown, crisp white, and vibrant red tones, creating a visually appealing and engaging scene. It's an excellent choice for casual wear, a thoughtful birthday gift, or a cheerful holiday present for anyone who appreciates cute animal circus art.",
+    "bullet_points": [
+      "This delightful hedgehog weightlifting print features a whimsical textured illustration of adorable woodland creatures performing a charming circus act, perfect for brightening any day.",
+      "Designed for kids and animal lovers alike, this playful t-shirt showcases a raccoon banjo player, an owl reading a book, a mouse ballerina, and a bear balancing a ball.",
+      "Make any celebration special with this unique graphic tee, an excellent birthday gift or holiday present for those who appreciate cute animal circus art.",
+      "Embrace the whimsical aesthetic with this charming stacked animals central composition, featuring warm brown, crisp white, and vibrant red colors for a stylish look.",
+      "Stand out with a distinctive design that celebrates imaginative animal acrobatics, making this graphic t-shirt a wonderful addition to any casual wardrobe collection."
+    ],
+    "tags": [
+      "raccoon banjo player",
+      "owl reading book",
+      "mouse ballerina show",
+      "bear balancing ball",
+      "kids creature lovers",
+      "birthday present",
+      "holiday present",
+      "casual illustration wear",
+      "whimsical textured art",
+      "stacked creature design"
+    ]
+  },
+  "intentPack": {
+    "primaryPhrase": "hedgehog weightlifting print",
+    "secondaryPhrases": [
+      "raccoon banjo player shirt",
+      "owl reading book graphic",
+      "mouse ballerina circus art",
+      "bear balancing ball tee",
+      "Playful animal acrobatics",
+      "Cute woodland animal circus act",
+      "Stacked animals central composition"
+    ],
+    "buyerIntentPhrases": [
+      "hedgehog weightlifting print",
+      "raccoon banjo player shirt",
+      "owl reading book graphic",
+      "mouse ballerina circus art",
+      "bear balancing ball tee",
+      "Playful animal acrobatics",
+      "Kids and animal lovers",
+      "Cute animal circus art"
+    ],
+    "recipientPhrases": [
+      "Kids and animal lovers",
+      "Playful animal acrobatics"
+    ],
+    "stylePhrases": [
+      "Whimsical textured illustration",
+      "Cute woodland animal circus act",
+      "brown",
+      "white",
+      "red",
+      "Stacked animals central composition"
+    ],
+    "buyerIntentSummary": "Playful animal acrobatics | Kids and animal lovers | Cute animal circus art | Cute woodland animal circus act",
+    "listingAngleSummary": "image-led Unisex T-Shirt | Playful animal acrobatics",
+    "marketSignals": [],
+    "avoidPhrases": [
+      "Capybara wearing goggles holding… 202605121942",
+      "approved design 3010 edited (2)",
+      "approved design 3737 edited (2)"
+    ],
+    "duplicateSignals": {
+      "recentTitles": [],
+      "recentSlogans": [
+        "Capybara wearing goggles holding… 202605121942",
+        "approved design 3010 edited (2)",
+        "approved design 3737 edited (2)"
+      ],
+      "titleSignatures": [],
+      "tagSignatures": [],
+      "overusedTags": []
+    }
+  }
+}

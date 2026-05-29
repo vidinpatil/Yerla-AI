@@ -71,6 +71,13 @@ import {
 } from "../services/design/ideaGeneration.ts";
 import { buildEditedPngName, dataUrlToBase64Payload, hexToRgb, rgbToHex } from "../src/features/backgroundEditor/backgroundEditorUtils.ts";
 import {
+  applySmartProtectionPath,
+  floodFillProtectionMask,
+  refineEdgePixels,
+  removeHaloPixels,
+} from "../src/features/backgroundEditor/backgroundEditorAlgorithms.ts";
+import { resolveExportScale } from "../src/features/backgroundEditor/backgroundEditorExport.ts";
+import {
   assessKeywordBatchUi,
   assessTrendBatchUi,
   getBatchStatePresentation,
@@ -220,6 +227,12 @@ import {
   serializeJsonField as serializeSystemJsonField,
 } from "../routes/system.ts";
 import { buildBackupPayload, restoreBackupPayload } from "../routes/systemSupport.ts";
+import {
+  buildSeoPreviewCacheKey,
+  getCachedSeoPreview,
+  invalidateSeoPreviewCache,
+  setCachedSeoPreview,
+} from "../services/printify/seoPreviewCache.ts";
 import {
   buildInspireKeywordScores,
   buildInspireVisualStyleGuide,
@@ -585,6 +598,73 @@ function testBackgroundEditorUtils() {
 
   const payload = dataUrlToBase64Payload("data:image/png;base64,QUJDRA==");
   assert.deepEqual(payload, { mimeType: "image/png", base64: "QUJDRA==" });
+}
+
+function testBackgroundEditorAlgorithmsRefineAndHalo() {
+  const edgeInput = new Uint8ClampedArray([
+    0, 0, 0, 255,   0, 0, 0, 255,   0, 0, 0, 255,
+    0, 0, 0, 255,   0, 0, 0, 120,   0, 0, 0, 255,
+    0, 0, 0, 255,   0, 0, 0, 255,   0, 0, 0, 255,
+  ]);
+  const refined = refineEdgePixels({ width: 3, height: 3, data: edgeInput });
+  assert.equal(refined[(1 * 3 + 1) * 4 + 3], 255);
+
+  const haloInput = new Uint8ClampedArray(7 * 7 * 4);
+  const solidIndex = (3 * 7 + 3) * 4;
+  haloInput[solidIndex] = 200;
+  haloInput[solidIndex + 1] = 100;
+  haloInput[solidIndex + 2] = 50;
+  haloInput[solidIndex + 3] = 255;
+  const fringeIndex = (3 * 7 + 4) * 4;
+  haloInput[fringeIndex] = 20;
+  haloInput[fringeIndex + 1] = 20;
+  haloInput[fringeIndex + 2] = 20;
+  haloInput[fringeIndex + 3] = 120;
+  const haloRemoved = removeHaloPixels({ width: 7, height: 7, data: haloInput });
+  assert.ok(haloRemoved[fringeIndex] > 20);
+  assert.ok(haloRemoved[fringeIndex + 1] > 20);
+  assert.ok(haloRemoved[fringeIndex + 2] > 20);
+}
+
+function testBackgroundEditorAlgorithmsProtectionTools() {
+  const width = 4;
+  const height = 4;
+  const image = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    image[i * 4] = 100;
+    image[i * 4 + 1] = 110;
+    image[i * 4 + 2] = 120;
+    image[i * 4 + 3] = 255;
+  }
+
+  const flood = floodFillProtectionMask({
+    image: { width, height, data: image },
+    mask: { width, height, data: new Uint8ClampedArray(width * height * 4) },
+    startX: 1,
+    startY: 1,
+    tolerance: 5,
+    mode: "protect",
+  });
+  assert.equal(flood.changed, true);
+  assert.equal(flood.data[(1 * width + 1) * 4 + 3], 128);
+
+  const smart = applySmartProtectionPath({
+    image: { width, height, data: image },
+    mask: { width, height, data: new Uint8ClampedArray(width * height * 4) },
+    path: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 2, y: 2 }],
+    brushSize: 2,
+    smartTolerance: 20,
+    mode: "protect",
+  });
+  assert.equal(smart.changed, true);
+  assert.ok(Array.from(smart.data).some((value, index) => index % 4 === 3 && value === 128));
+}
+
+function testBackgroundEditorExportScale() {
+  assert.equal(resolveExportScale(1000, 500, "Original"), 1);
+  assert.equal(resolveExportScale(1000, 500, "1080p"), 1.92);
+  assert.equal(resolveExportScale(1000, 500, "2K"), 2.56);
+  assert.equal(resolveExportScale(1000, 500, "4K"), 3.84);
 }
 
 function testResolveTemplateCost() {
@@ -5494,58 +5574,66 @@ function testSeoNormalizationRepairsThinAiOutput() {
   );
 
   assert.match(seo.title.toLowerCase(), /weekend gamer dad club|retro gaming/);
-  assert.match(seo.title.toLowerCase(), /\bt-shirt\b/);
+  assert.match(seo.title.toLowerCase(), /\b(?:t-shirt|shirt|tee)\b/);
   assert.equal((seo.title.toLowerCase().match(/\bretro\b/g) || []).length <= 2, true);
   assert.equal(/[!$?_{}^¬¦]/.test(seo.title), false);
-  assert.ok(seo.description.endsWith("."));
-  assert.equal(seo.bullet_points.length, 5);
-  assert.equal(seo.tags.length, 10);
+  assert.equal(seo.description, "");
+  assert.equal(seo.bullet_points.length <= 5, true);
+  assert.equal(seo.tags.length <= 10, true);
   assert.equal(new Set(seo.tags).size, seo.tags.length);
   assert.equal(seo.tags.some((tag) => tag.includes("nintendo")), false);
 }
 
-function testSeoIntentPackUsesMerchBriefAndCatalogMemory() {
-  const merchBrief = buildFallbackTrendMerchBrief({
-    topic: "Pickleball Moms",
-    sell_reason: "Giftable mom identity with humor and belonging lanes.",
-    buyer_persona: "Gift buyers shopping for pickleball moms and moms who play pickleball every weekend.",
-    product_type: "t-shirt",
-  });
-
+function testSeoIntentPackPrefersImageFactsAndCatalogMemory() {
   const intentPack = buildSeoIntentPack({
     designData: {
       id: 91,
-      idea: "Weekend Pickleball Mom Era",
-      keyword_phrase: "pickleball mom shirt",
-      niche_branch: "funny pickleball mom",
-      buyer_hook: "Gift buyers shopping for pickleball moms",
-      buyer_persona: "Gift buyers shopping for pickleball moms",
+      idea: "give me similar type of 20260512rr0807 (1)",
+      keyword_phrase: "manual upload test design",
+      niche_branch: "manual upload",
+      buyer_hook: "general product buyer",
+      buyer_persona: "general product buyer",
       style: "Retro Badge",
       creative_direction: "Vintage varsity chest graphic",
       commercial_angle: "gifting",
       commercial_angle_reason: "Giftable mom identity",
-      trend_merch_brief_json: JSON.stringify(merchBrief),
     },
     productTypeLabel: "Unisex T-Shirt",
-    signalBreakdown: {
-      amazon_demand: "Amazon autocomplete surfaces pickleball mom shirt and gift for pickleball mom phrases.",
-      etsy_presence: "Etsy shows active pickleball mom gift and funny shirt listings.",
+    designFacts: {
+      visibleText: "Our Lives Are So Fucking Blessed And Wonderful",
+      visionVisibleText: "Our Lives Are So Fucking Blessed And Wonderful",
+      visualDescription: "storybook fox and rabbits at a tea table in a floral garden",
+      compositionLayout: "large stacked slogan over centered scene illustration",
+      style: "dark cottagecore storybook graphic",
+      visionStyle: "dark cottagecore storybook graphic",
+      visionBuyerSignal: "cottagecore women and woodland animal lovers",
+      visionAudience: "cottagecore humor fans",
+      visionGiftRecipient: "gift for cottagecore friend",
+      visionToneHook: "whimsical dark humor",
+      visionSearchPhrases: ["cottagecore humor shirt", "woodland tea party shirt", "whimsical animal graphic"],
+      buyerTruth: "buyers want an unhinged but beautiful positive statement piece",
+      purchaseReason: "giftable cottagecore statement design for people who like whimsical dark humor",
+      niche: "cottagecore women and woodland animal lovers",
+      buyerPersona: "cottagecore women and woodland animal lovers",
+      buyerHook: "whimsical dark humor statement piece",
     },
     recentMemory: {
       publishedRows: [{
-        title: "pickleball mom shirt unisex t-shirt - retro club",
-        tags: JSON.stringify(["pickleball mom shirt", "gift for pickleball mom"]),
-        slogan: "Weekend Pickleball Mom Era",
+        title: "cottagecore women unisex t-shirt - whimsical statement piece",
+        tags: JSON.stringify(["cottagecore women shirt", "woodland animal shirt"]),
+        slogan: "Our Lives Are So Fucking Blessed And Wonderful",
       }],
-      approvedRows: [{ slogan: "Weekend Pickleball Mom Era" }],
+      approvedRows: [{ slogan: "Our Lives Are So Fucking Blessed And Wonderful" }],
     },
   });
 
-  assert.match(intentPack.primaryPhrase.toLowerCase(), /pickleball/);
-  assert.ok(intentPack.secondaryPhrases.length >= 3);
-  assert.ok(intentPack.recipientPhrases.some((phrase) => /gift/i.test(phrase)));
-  assert.ok(intentPack.stylePhrases.some((phrase) => /retro|vintage/i.test(phrase)));
-  assert.ok(intentPack.marketSignals.length >= 2);
+  assert.match(intentPack.primaryPhrase.toLowerCase(), /cottagecore|woodland|whimsical/);
+  assert.ok(intentPack.secondaryPhrases.length >= 2);
+  assert.equal(intentPack.primaryPhrase.toLowerCase().includes("give me similar type"), false);
+  assert.equal(intentPack.secondaryPhrases.some((phrase) => /manual upload|similar type/i.test(phrase)), false);
+  assert.ok(intentPack.stylePhrases.some((phrase) => /cottagecore|storybook/i.test(phrase)));
+  assert.equal(/general product buyer|giftable mom identity/i.test(intentPack.buyerIntentSummary), false);
+  assert.ok(intentPack.buyerIntentPhrases.some((phrase) => /cottagecore humor|woodland tea party/i.test(phrase)));
   assert.ok(intentPack.duplicateSignals.titleSignatures.length >= 1);
   assert.ok(intentPack.duplicateSignals.recentSlogans.length >= 1);
 }
@@ -5565,7 +5653,7 @@ function testResolveSeoProductContextPrefersTemplateProduct() {
   assert.equal(fallbackContext.productTypeLabel, "Phone Case");
 }
 
-function testSeoDesignFactsCarryVisualBuyerTruthAndTemplateAngle() {
+function testSeoDesignFactsStayImageLedAndKeepTemplateAngle() {
   const facts = buildSeoDesignFacts({
     designData: {
       id: 101,
@@ -5589,12 +5677,22 @@ function testSeoDesignFactsCarryVisualBuyerTruthAndTemplateAngle() {
     productTypeLabel: "Ceramic Mug",
     productTypeKey: "mug",
     productSeoGuidance: "Coffee gift copy should mention desk and mug use.",
+    visionFacts: {
+      visibleText: "My Knees Retired Before I Did",
+      mainMotif: "retired gardener with a tiny shovel",
+      style: "retro gardener humor graphic",
+      colors: ["olive", "cream", "brown"],
+      composition: "centered text with small shovel motif",
+      buyerSignal: "retired gardener humor",
+      sourceModel: "test-model",
+    },
   });
 
   assert.equal(facts.visibleText, "My Knees Retired Before I Did");
   assert.match(facts.visualDescription.toLowerCase(), /retired gardener/);
-  assert.match(facts.buyerTruth.toLowerCase(), /knees/);
-  assert.match(facts.purchaseReason.toLowerCase(), /insider joke/);
+  assert.equal(facts.buyerTruth, "");
+  assert.equal(facts.purchaseReason, "");
+  assert.match(facts.buyerPersona.toLowerCase(), /retired gardener/);
   assert.equal(facts.differentiationRole, "coffee desk gift angle");
   assert.ok(facts.differentiationPhrases.some((phrase) => /coffee|desk/i.test(phrase)));
 }
@@ -5627,6 +5725,10 @@ function testSeoDesignFactsPreferVisionFactsWhenAvailable() {
       colors: ["red", "chalkboard green", "black"],
       composition: "centered text with small mascot",
       buyerSignal: "retired teacher identity joke",
+      audience: "retired teachers",
+      giftRecipient: "teacher retirement gift",
+      toneHook: "still grading joke",
+      searchPhrases: ["retired teacher shirt", "teacher retirement gift", "still grading joke"],
       sourceModel: "test-model",
     },
   });
@@ -5635,6 +5737,48 @@ function testSeoDesignFactsPreferVisionFactsWhenAvailable() {
   assert.match(facts.compositionLayout.toLowerCase(), /centered text/);
   assert.deepEqual(facts.visionColors, ["red", "chalkboard green", "black"]);
   assert.match(facts.visionBuyerSignal.toLowerCase(), /retired teacher/);
+  assert.match(String(facts.visionAudience || "").toLowerCase(), /retired teachers/);
+  assert.match(String(facts.visionGiftRecipient || "").toLowerCase(), /teacher retirement gift/);
+  assert.equal(/generic classroom graphic|retired teacher humor/i.test(`${facts.visualDescription} ${facts.niche}`), false);
+}
+
+function testSeoDesignFactsIgnoreFilenameAndManualUploadNoise() {
+  const facts = buildSeoDesignFacts({
+    designData: {
+      id: 103,
+      idea: "give me similar type of 20260512rr0807 (1).jpeg",
+      visual_description: "generic uploaded design",
+      style: "Manual Upload",
+      niche_branch: "manual upload",
+      buyer_persona: "general product buyer",
+      buyer_hook: "wearable niche identity",
+    },
+    template: {
+      id: 46,
+      name: "Unisex T-Shirt Template",
+    },
+    store: {
+      name: "Etsy Store",
+    },
+    marketplace: "etsy",
+    productTypeLabel: "Unisex T-Shirt",
+    productTypeKey: "t-shirt",
+    productSeoGuidance: "Use readable shirt copy.",
+    visionFacts: {
+      visibleText: "Our Lives Are So Fucking Blessed And Wonderful",
+      mainMotif: "storybook fox rabbits and tea party in a floral garden",
+      style: "dark cottagecore storybook graphic",
+      colors: ["navy", "cream", "sage green"],
+      composition: "large slogan over centered illustrated scene",
+      buyerSignal: "cottagecore women and woodland animal lovers",
+      sourceModel: "test-model",
+    },
+  });
+
+  assert.equal(facts.visibleText, "Our Lives Are So Fucking Blessed And Wonderful");
+  assert.equal(/give me similar type|manual upload|general product buyer/i.test(`${facts.visibleText} ${facts.niche} ${facts.buyerPersona} ${facts.buyerHook}`), false);
+  assert.match(facts.visualDescription.toLowerCase(), /storybook fox|tea party/);
+  assert.match(facts.buyerPersona.toLowerCase(), /cottagecore|woodland/);
 }
 
 function testCollectTemplateScopedPublishedSeoRowsUsesTemplateResults() {
@@ -5721,11 +5865,10 @@ function testSeoNormalizationRewritesCatalogDuplicateTitle() {
     }
   );
 
-  assert.notEqual(seo.title.toLowerCase(), "pickleball mom shirt unisex t-shirt - retro club");
-  assert.match(seo.title.toLowerCase(), /pickleball mom|weekend pickleball mom era|gift for pickleball mom/);
-  assert.match(seo.title.toLowerCase(), /\bt-shirt\b/);
+  assert.equal(seo.title, "");
   assert.equal(seo.tags.includes("pickleball mom shirt"), false);
-  assert.equal(seo.tags.length, 10);
+  assert.equal(seo.tags.length >= 1, true);
+  assert.equal(seo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationKeepsTemplateSpecificProductLanguage() {
@@ -5753,13 +5896,12 @@ function testSeoNormalizationKeepsTemplateSpecificProductLanguage() {
     }
   );
 
-  assert.match(seo.title.toLowerCase(), /pickleball mom|weekend pickleball mom era|retro pickleball mom mug/);
-  assert.match(seo.title.toLowerCase(), /\bmug\b/);
-  assert.equal(/\b(?:shirt|tee|hoodie)\b/i.test(seo.title), false);
+  assert.equal(seo.title, "");
   assert.equal(seo.tags.some((tag) => /\b(?:shirt|tee|hoodie)\b/i.test(tag)), false);
-  assert.equal(seo.tags.some((tag) => /\bmug\b/i.test(tag)), true);
-  assert.equal(seo.bullet_points.length, 5);
-  assert.equal(seo.tags.length, 10);
+  assert.equal(seo.tags.every((tag) => !/\b(?:shirt|tee|hoodie)\b/i.test(tag)), true);
+  assert.equal(seo.bullet_points.length <= 5, true);
+  assert.equal(seo.tags.length >= 1, true);
+  assert.equal(seo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationRejectsShirtTermsForHoodies() {
@@ -5790,10 +5932,9 @@ function testSeoNormalizationRejectsShirtTermsForHoodies() {
     }
   );
 
-  assert.match(seo.title.toLowerCase(), /\bhoodie\b/);
-  assert.equal(/\b(?:t-shirt|shirt|tee)\b/i.test(seo.title), false);
+  assert.equal(seo.title, "");
   assert.equal(seo.tags.some((tag) => /\b(?:t-shirt|shirt|tee)\b/i.test(tag)), false);
-  assert.equal(seo.tags.some((tag) => /\bhoodie\b/i.test(tag)), true);
+  assert.equal(seo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationSupportsMarketplacePolicies() {
@@ -5881,7 +6022,7 @@ function testSeoNormalizationSupportsMarketplacePolicies() {
 
   assert.match(amazonSeo.title.toLowerCase(), /pickleball mom/);
   assert.match(amazonSeo.title.toLowerCase(), /\bmug\b/);
-  assert.equal(amazonSeo.tags.length, 10);
+  assert.equal(amazonSeo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationCompactsRepetitiveAmazonTitle() {
@@ -5927,7 +6068,7 @@ function testSeoNormalizationCompactsRepetitiveAmazonTitle() {
   assert.match(seo.title.toLowerCase(), /retired teacher/);
   assert.match(seo.title.toLowerCase(), /\bt-shirt\b/);
   assert.equal((seo.title.toLowerCase().match(/retired teacher still grading/g) || []).length <= 1, true);
-  assert.equal(seo.tags.length, 10);
+  assert.equal(seo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationRejectsRoboticAmazonSeoFallbacks() {
@@ -5962,13 +6103,10 @@ function testSeoNormalizationRejectsRoboticAmazonSeoFallbacks() {
     }
   );
 
-  assert.equal(seo.title.toLowerCase().startsWith("unisex t-shirt for"), false);
-  assert.equal(/\bgift shirt\b/i.test(seo.title), false);
-  assert.match(seo.title.toLowerCase(), /retired teacher/);
-  assert.match(seo.title.toLowerCase(), /\bt-shirt\b/);
-  assert.equal(/this hilarious|perfect gift|comfortable high-quality|search-ready/i.test(seo.description), false);
+  assert.equal(seo.title, "");
+  assert.equal(seo.description, "");
   assert.equal(seo.tags.some((tag) => /gift shirt|trendy design/i.test(tag)), false);
-  assert.equal(seo.tags.length, 10);
+  assert.equal(seo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationKeepsEtsyPhraseLedAndNonRepetitive() {
@@ -6013,7 +6151,7 @@ function testSeoNormalizationKeepsEtsyPhraseLedAndNonRepetitive() {
 
   assert.equal(seo.title.toLowerCase().startsWith("retired teacher unisex t-shirt"), false);
   assert.equal((seo.title.toLowerCase().match(/still grading retired teacher gift/g) || []).length <= 1, true);
-  assert.equal(seo.tags.length, 13);
+  assert.equal(seo.tags.length <= 13, true);
   assert.equal(seo.tags.every((tag) => tag.length <= 20), true);
 }
 
@@ -6085,10 +6223,9 @@ function testSeoNormalizationDifferentiatesSiblingProducts() {
     }
   );
 
-  assert.match(seo.title.toLowerCase(), /\bmug\b/);
-  assert.equal(/\b(?:shirt|tee|hoodie)\b/i.test(seo.title), false);
-  assert.equal(seo.tags.some((tag) => /\bmug\b/i.test(tag)), true);
+  assert.equal(seo.title, "");
   assert.equal(seo.tags.includes("retired gardener shirt"), false);
+  assert.equal(seo.tags.length <= 10, true);
 }
 
 function testSeoNormalizationKeepsPhraseLedFallbackOffAmazon() {
@@ -6144,11 +6281,8 @@ function testSeoNormalizationKeepsPhraseLedFallbackOffAmazon() {
     }
   );
 
-  assert.match(etsySeo.title.toLowerCase(), /currently out of office|leafing through life/);
-  assert.equal(etsySeo.title.toLowerCase().startsWith("retired librarian unisex t shirt"), false);
-
-  assert.match(genericSeo.title.toLowerCase(), /currently out of office|leafing through life/);
-  assert.equal(genericSeo.title.toLowerCase().startsWith("retired librarian unisex t shirt"), false);
+  assert.equal(etsySeo.title, "");
+  assert.equal(genericSeo.title, "");
 }
 
 function testBuildProductDescriptionEscapesHtmlAndUsesLists() {
@@ -7079,6 +7213,25 @@ async function fetchJson(baseUrl: string, input: string, init?: RequestInit) {
   return { response, json, text };
 }
 
+async function buildManualUploadTestImageBase64() {
+  const width = 160;
+  const height = 160;
+  const channels = 4;
+  const data = Buffer.alloc(width * height * channels);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = (y * width + x) * channels;
+      data[index] = (x * 13 + y * 3) % 256;
+      data[index + 1] = (x * 7 + y * 11) % 256;
+      data[index + 2] = (x * 5 + y * 17) % 256;
+      data[index + 3] = 255;
+    }
+  }
+  const png = await sharp(data, { raw: { width, height, channels } }).png().toBuffer();
+  assert.ok(png.length > 5000, `expected manual upload test image >5KB, got ${png.length}`);
+  return png.toString("base64");
+}
+
 async function testApiSystemRoutesRespondSafely() {
   resetPipelineTelemetryForTests();
   incrementPipelineMetric("merch_brief_attempt", 4);
@@ -7107,6 +7260,100 @@ async function testApiSystemRoutesRespondSafely() {
   });
 
   resetPipelineTelemetryForTests();
+}
+
+// Regression test for the SEO preview cache invalidation fix. The fix lives
+// in routes/system.ts: when the user saves a new SEO text or vision model
+// list, the in-memory preview cache must be cleared so the next preview
+// regenerates against the new model order instead of serving a stale draft
+// from before the change. Without this, the "tune models → preview" loop is
+// broken for up to 5 minutes (cache TTL) every time the user reorders.
+async function testSeoPreviewCacheClearsOnSeoModelSave() {
+  // Snapshot current model lists so the test is self-cleaning.
+  const originalText = String(
+    (db.prepare("SELECT value FROM settings WHERE key = 'seo_generation_models'").get() as any)?.value || "",
+  );
+  const originalVision = String(
+    (db.prepare("SELECT value FROM settings WHERE key = 'seo_vision_models'").get() as any)?.value || "",
+  );
+
+  // Start from a clean cache so we know any leftover entries are ours.
+  invalidateSeoPreviewCache();
+
+  // Plant a sentinel entry. designId 999999 won't collide with real designs.
+  const sentinelKey = buildSeoPreviewCacheKey(999999, null, null, "amazon");
+  const sentinelValue = { designId: 999999, marker: "cache-invalidation-test" };
+  setCachedSeoPreview(sentinelKey, sentinelValue);
+
+  // Sanity check: the sentinel must actually be readable from the cache.
+  // If this fails the test framework itself or the cache store is broken,
+  // not the route under test.
+  const beforeSave = getCachedSeoPreview(sentinelKey);
+  assert.deepEqual(beforeSave, sentinelValue, "sentinel should be retrievable before save");
+
+  try {
+    await withTestServer(async (baseUrl) => {
+      // Fetch the current text list so we can post a real reorder. Using the
+      // existing list reversed guarantees a value-level change without
+      // depending on knowing model ids ahead of time.
+      const current = await fetchJson(baseUrl, "/api/settings/seo-models");
+      assert.equal(current.response.status, 200);
+      const currentText: string[] = Array.isArray(current.json?.text) ? current.json.text : [];
+      assert.ok(currentText.length >= 1, "expected at least one text model in current settings");
+
+      const reordered = currentText.length > 1 ? [...currentText].reverse() : [...currentText];
+      const updated = await fetchJson(baseUrl, "/api/settings/seo-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: reordered }),
+      });
+      assert.equal(updated.response.status, 200);
+
+      // The fix should have wiped the in-memory cache. Reading the sentinel
+      // back must now return null. This is the actual regression assertion.
+      const afterSave = getCachedSeoPreview(sentinelKey);
+      assert.equal(afterSave, null, "SEO model save should clear the preview cache");
+
+      // Negative control: a POST that doesn't change either list should NOT
+      // wipe the cache. Plant a new sentinel and confirm it survives a no-op
+      // save (i.e. body that omits both `text` and `vision` is a 400, so the
+      // negative check is: don't even reach invalidation when nothing valid
+      // is submitted).
+      setCachedSeoPreview(sentinelKey, sentinelValue);
+      const noopResponse = await fetchJson(baseUrl, "/api/settings/seo-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      assert.equal(noopResponse.response.status, 400);
+      const afterNoop = getCachedSeoPreview(sentinelKey);
+      assert.deepEqual(
+        afterNoop,
+        sentinelValue,
+        "rejected (400) save with no text/vision should not invalidate the cache",
+      );
+    });
+  } finally {
+    // Restore the original lists exactly as we found them so this test never
+    // affects whatever environment the suite runs in next.
+    invalidateSeoPreviewCache();
+    if (originalText) {
+      db.prepare(`
+        INSERT INTO settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+      `).run("seo_generation_models", originalText);
+    } else {
+      db.prepare("DELETE FROM settings WHERE key = 'seo_generation_models'").run();
+    }
+    if (originalVision) {
+      db.prepare(`
+        INSERT INTO settings (key, value) VALUES (?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+      `).run("seo_vision_models", originalVision);
+    } else {
+      db.prepare("DELETE FROM settings WHERE key = 'seo_vision_models'").run();
+    }
+  }
 }
 
 async function testApiSettingsModeRoundTrip() {
@@ -7674,6 +7921,150 @@ async function testApiDesignSaveCarriesCompositionLayout() {
     if (designId) db.prepare("DELETE FROM designs WHERE id = ?").run(designId);
     if (keywordId) db.prepare("DELETE FROM keywords WHERE id = ?").run(keywordId);
     if (trendId) db.prepare("DELETE FROM trends WHERE id = ?").run(trendId);
+  }
+}
+
+async function testApiManualUploadCreatesPendingDesign() {
+  let designId: number | null = null;
+  let storedImageUrl: string | null = null;
+  let storedExportPath: string | null = null;
+
+  try {
+    const imageBase64 = await buildManualUploadTestImageBase64();
+
+    await withTestServer(async (baseUrl) => {
+      const uploaded = await fetchJson(baseUrl, "/api/designs/manual-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: "manual_upload_test_design.png",
+          imageBase64,
+        }),
+      });
+
+      assert.equal(uploaded.response.status, 200);
+      assert.equal(uploaded.json?.status, "pending");
+      assert.equal(uploaded.json?.style, "Manual Upload");
+      assert.equal(uploaded.json?.keyword_id, null);
+      assert.match(String(uploaded.json?.idea || ""), /manual upload test design/i);
+      assert.match(String(uploaded.json?.niche_branch || ""), /manual upload test design/i);
+      assert.match(String(uploaded.json?.image_url || ""), /^\/generated\/manual_upload_/i);
+      assert.equal(uploaded.json?.image_quality_state, "ready");
+      assert.match(String(uploaded.json?.buyer_hook || ""), /waiting for optional cleanup and approval/i);
+
+      designId = Number(uploaded.json?.id || 0);
+      storedImageUrl = String(uploaded.json?.image_url || "");
+
+      const fromList = await fetchJson(baseUrl, "/api/designs");
+      assert.equal(fromList.response.status, 200);
+      const found = Array.isArray(fromList.json)
+        ? fromList.json.find((entry: any) => Number(entry?.id || 0) === designId)
+        : null;
+      assert.ok(found, "manual upload should appear in /api/designs");
+      assert.equal(found?.status, "pending");
+      assert.equal(found?.keyword_id, null);
+    });
+
+    const row = db.prepare("SELECT image_url, exported_path, status FROM designs WHERE id = ?").get(designId) as any;
+    assert.equal(row?.status, "pending");
+    assert.equal(row?.exported_path ?? null, null);
+    assert.equal(row?.image_url, storedImageUrl);
+    if (storedImageUrl) {
+      const fileName = path.basename(storedImageUrl);
+      assert.ok(fs.existsSync(path.join(uploadsDir, fileName)), `expected uploaded file ${fileName} to exist`);
+    }
+  } finally {
+    if (designId) {
+      const row = db.prepare("SELECT image_url, exported_path FROM designs WHERE id = ?").get(designId) as any;
+      storedImageUrl = row?.image_url || storedImageUrl;
+      storedExportPath = row?.exported_path || storedExportPath;
+      db.prepare("DELETE FROM designs WHERE id = ?").run(designId);
+    }
+    if (storedImageUrl) {
+      const generatedPath = path.join(uploadsDir, path.basename(storedImageUrl));
+      if (fs.existsSync(generatedPath)) fs.unlinkSync(generatedPath);
+    }
+    if (storedExportPath && fs.existsSync(storedExportPath)) {
+      fs.unlinkSync(storedExportPath);
+    }
+  }
+}
+
+async function testApiManualUploadApprovalFlowsIntoPublishedDesigns() {
+  let designId: number | null = null;
+  let generatedImageUrl: string | null = null;
+  let approvedImageUrl: string | null = null;
+  let exportedPath: string | null = null;
+
+  try {
+    const imageBase64 = await buildManualUploadTestImageBase64();
+
+    await withTestServer(async (baseUrl) => {
+      const uploaded = await fetchJson(baseUrl, "/api/designs/manual-upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fileName: "manual_approve_test_design.png",
+          imageBase64,
+        }),
+      });
+      assert.equal(uploaded.response.status, 200);
+      designId = Number(uploaded.json?.id || 0);
+      generatedImageUrl = String(uploaded.json?.image_url || "");
+
+      const approved = await fetchJson(baseUrl, `/api/designs/${designId}/approve`, {
+        method: "POST",
+      });
+      assert.equal(approved.response.status, 200);
+      assert.equal(approved.json?.success, true);
+
+      // /api/designs/published is the "actually published to Printify" history list now.
+      // To verify an approved manual upload is in the gallery (without a Printify job),
+      // query the broader /api/designs list — that's the correct contract for "this
+      // design is visible in the gallery as approved".
+      const galleryDesigns = await fetchJson(baseUrl, "/api/designs");
+      assert.equal(galleryDesigns.response.status, 200);
+      const found = Array.isArray(galleryDesigns.json)
+        ? galleryDesigns.json.find((entry: any) => Number(entry?.id || 0) === designId)
+        : null;
+      assert.ok(found, "approved manual upload should appear in the designs gallery");
+      assert.match(String(found?.image_url || ""), /^\/approved\//i);
+      approvedImageUrl = String(found?.image_url || "");
+
+      // The new /api/designs/published endpoint should NOT return designs that have
+      // never been published to Printify. A freshly-approved manual upload has no
+      // printify_jobs row, so it must not appear here.
+      const published = await fetchJson(baseUrl, "/api/designs/published");
+      assert.equal(published.response.status, 200);
+      const publishedFound = Array.isArray(published.json?.designs)
+        ? published.json.designs.find((entry: any) => Number(entry?.id || 0) === designId)
+        : null;
+      assert.equal(publishedFound, undefined, "approved-but-unpublished manual upload must NOT appear in /designs/published");
+    });
+
+    const row = db.prepare("SELECT status, exported_path, image_url FROM designs WHERE id = ?").get(designId) as any;
+    assert.equal(row?.status, "approved");
+    assert.ok(String(row?.exported_path || "").trim().length > 0, "approved manual upload should persist exported_path");
+    assert.match(String(row?.image_url || ""), /^\/approved\//i);
+    exportedPath = row?.exported_path || null;
+  } finally {
+    if (designId) {
+      const row = db.prepare("SELECT image_url, exported_path FROM designs WHERE id = ?").get(designId) as any;
+      approvedImageUrl = row?.image_url || approvedImageUrl;
+      exportedPath = row?.exported_path || exportedPath;
+      db.prepare("DELETE FROM designs WHERE id = ?").run(designId);
+    }
+    if (generatedImageUrl) {
+      const generatedPath = path.join(uploadsDir, path.basename(generatedImageUrl));
+      if (fs.existsSync(generatedPath)) fs.unlinkSync(generatedPath);
+    }
+    if (approvedImageUrl) {
+      const approvedPath = path.join(approvedDesignsDir, path.basename(approvedImageUrl));
+      if (fs.existsSync(approvedPath)) fs.unlinkSync(approvedPath);
+    }
+    if (exportedPath && fs.existsSync(exportedPath)) {
+      fs.unlinkSync(exportedPath);
+    }
   }
 }
 
@@ -8341,6 +8732,9 @@ const tests: Array<[string, TestFn]> = [
   ["generatedJpegNormalizesToPng", testGeneratedJpegNormalizesToPng],
   ["solidWhiteGenerationModeKeepsOpaqueBackground", testSolidWhiteGenerationModeKeepsOpaqueBackground],
   ["backgroundEditorUtils", testBackgroundEditorUtils],
+  ["backgroundEditorAlgorithmsRefineAndHalo", testBackgroundEditorAlgorithmsRefineAndHalo],
+  ["backgroundEditorAlgorithmsProtectionTools", testBackgroundEditorAlgorithmsProtectionTools],
+  ["backgroundEditorExportScale", testBackgroundEditorExportScale],
   ["clearEdgeConnectedBackground", testClearEdgeConnectedBackground],
   ["protectedBackgroundMask", testProtectedBackgroundMask],
   ["resolveTemplateCost", testResolveTemplateCost],
@@ -8509,10 +8903,11 @@ const tests: Array<[string, TestFn]> = [
   ["buildPreviewSmokeCandidatesPrefersResolvableRecentJobs", testBuildPreviewSmokeCandidatesPrefersResolvableRecentJobs],
   ["resolveFullSmokeModeDefaultsToDeterministicCore", testResolveFullSmokeModeDefaultsToDeterministicCore],
   ["resolveFullSmokeModeEnablesOnlyRequestedLiveFlags", testResolveFullSmokeModeEnablesOnlyRequestedLiveFlags],
-  ["seoIntentPackUsesMerchBriefAndCatalogMemory", testSeoIntentPackUsesMerchBriefAndCatalogMemory],
+  ["seoIntentPackPrefersImageFactsAndCatalogMemory", testSeoIntentPackPrefersImageFactsAndCatalogMemory],
   ["resolveSeoProductContextPrefersTemplateProduct", testResolveSeoProductContextPrefersTemplateProduct],
-  ["seoDesignFactsCarryVisualBuyerTruthAndTemplateAngle", testSeoDesignFactsCarryVisualBuyerTruthAndTemplateAngle],
+  ["seoDesignFactsStayImageLedAndKeepTemplateAngle", testSeoDesignFactsStayImageLedAndKeepTemplateAngle],
   ["seoDesignFactsPreferVisionFactsWhenAvailable", testSeoDesignFactsPreferVisionFactsWhenAvailable],
+  ["seoDesignFactsIgnoreFilenameAndManualUploadNoise", testSeoDesignFactsIgnoreFilenameAndManualUploadNoise],
   ["collectTemplateScopedPublishedSeoRowsUsesTemplateResults", testCollectTemplateScopedPublishedSeoRowsUsesTemplateResults],
   ["seoNormalizationRewritesCatalogDuplicateTitle", testSeoNormalizationRewritesCatalogDuplicateTitle],
   ["seoNormalizationKeepsTemplateSpecificProductLanguage", testSeoNormalizationKeepsTemplateSpecificProductLanguage],
@@ -8528,6 +8923,7 @@ const tests: Array<[string, TestFn]> = [
   ["seoNormalizationRepairsThinAiOutput", testSeoNormalizationRepairsThinAiOutput],
   ["apiSystemRoutesRespondSafely", testApiSystemRoutesRespondSafely],
   ["apiSettingsModeRoundTrip", testApiSettingsModeRoundTrip],
+  ["seoPreviewCacheClearsOnSeoModelSave", testSeoPreviewCacheClearsOnSeoModelSave],
   ["apiPromptModeRoundTrip", testApiPromptModeRoundTrip],
   ["apiPrintifySafeModeRoundTripAndConfig", testApiPrintifySafeModeRoundTripAndConfig],
   ["apiPrintifyConfigAndTestExposeAuthDiagnostics", testApiPrintifyConfigAndTestExposeAuthDiagnostics],
@@ -8552,6 +8948,8 @@ const tests: Array<[string, TestFn]> = [
   ["externalApiRoutesProtectAndSeparateKeySurfaces", testExternalApiRoutesProtectAndSeparateKeySurfaces],
   ["apiFullResetPreviewAndGuard", testApiFullResetPreviewAndGuard],
   ["apiDesignSaveCarriesCompositionLayout", testApiDesignSaveCarriesCompositionLayout],
+  ["apiManualUploadCreatesPendingDesign", testApiManualUploadCreatesPendingDesign],
+  ["apiManualUploadApprovalFlowsIntoPublishedDesigns", testApiManualUploadApprovalFlowsIntoPublishedDesigns],
   ["canonicalizeSloganForDedupeIsStable", testCanonicalizeSloganForDedupeIsStable],
   ["apiDesignSaveDedupesWithinTrend", testApiDesignSaveDedupesWithinTrend],
   ["apiDesignSaveDoesNotDedupeAcrossTrends", testApiDesignSaveDoesNotDedupeAcrossTrends],

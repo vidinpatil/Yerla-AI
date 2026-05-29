@@ -25,6 +25,7 @@ const DEFAULT_WIDTH: f64 = 1480.0;
 const DEFAULT_HEIGHT: f64 = 960.0;
 const MIN_WIDTH: f64 = 1180.0;
 const MIN_HEIGHT: f64 = 760.0;
+const BACKEND_READY_TIMEOUT_SECS: u64 = 90;
 
 #[derive(Default)]
 struct DesktopAppState {
@@ -371,9 +372,13 @@ fn start_backend_sidecar(app: &AppHandle) -> Result<String, String> {
         }
     });
 
-    let port = ready_rx
-        .recv_timeout(Duration::from_secs(20))
-        .map_err(|_| "Timed out waiting for the backend READY signal.".to_string())??;
+    let port = ready_rx.recv_timeout(Duration::from_secs(BACKEND_READY_TIMEOUT_SECS)).map_err(|_| {
+        format!(
+            "Timed out after {BACKEND_READY_TIMEOUT_SECS}s waiting for the backend READY signal. Runtime: {}. Data: {}.",
+            runtime_root.display(),
+            data_root.display()
+        )
+    })??;
 
     Ok(format!("http://127.0.0.1:{port}"))
 }

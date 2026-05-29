@@ -27,6 +27,8 @@ export function useSettingsApiKeys({
   fetchApiKeys: () => Promise<void>;
 }) {
   const [testingKeyIds, setTestingKeyIds] = React.useState<Set<number>>(new Set());
+  const [clearInvalidConfirmOpen, setClearInvalidConfirmOpen] = React.useState(false);
+  const [clearingInvalid, setClearingInvalid] = React.useState(false);
 
   const handleAddKey = React.useCallback(async () => {
     if (!newKey.key.trim()) {
@@ -90,8 +92,17 @@ export function useSettingsApiKeys({
     }
   }, [addToast, fetchApiKeys]);
 
-  const handleClearInvalidKeys = React.useCallback(async () => {
-    if (!confirm("Are you sure you want to delete all invalid API keys?")) return;
+  const requestClearInvalidKeys = React.useCallback(() => {
+    setClearInvalidConfirmOpen(true);
+  }, []);
+
+  const dismissClearInvalidKeys = React.useCallback(() => {
+    if (clearingInvalid) return;
+    setClearInvalidConfirmOpen(false);
+  }, [clearingInvalid]);
+
+  const confirmClearInvalidKeys = React.useCallback(async () => {
+    setClearingInvalid(true);
     try {
       const res = await fetchWithRetry("/api/keys/clear-invalid", { method: "POST" });
       if (!res.ok) {
@@ -100,8 +111,11 @@ export function useSettingsApiKeys({
       }
       await fetchApiKeys();
       addToast("Invalid API keys have been removed.", "success");
+      setClearInvalidConfirmOpen(false);
     } catch (err: any) {
       addToast(err.message || "Failed to clear invalid keys.", "error");
+    } finally {
+      setClearingInvalid(false);
     }
   }, [addToast, fetchApiKeys]);
 
@@ -139,7 +153,11 @@ export function useSettingsApiKeys({
     testingKeyIds,
     handleAddKey,
     handleDeleteKey,
-    handleClearInvalidKeys,
+    handleClearInvalidKeys: requestClearInvalidKeys,
     handleTestKey,
+    clearInvalidConfirmOpen,
+    clearingInvalid,
+    dismissClearInvalidKeys,
+    confirmClearInvalidKeys,
   };
 }

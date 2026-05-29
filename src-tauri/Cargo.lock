@@ -5342,7 +5342,7 @@ dependencies = [
 
 [[package]]
 name = "yerla_ai_tauri"
-version = "3.7.3"
+version = "4.7.0"
 dependencies = [
  "serde",
  "serde_json",

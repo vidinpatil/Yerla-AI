@@ -30,5 +30,3 @@ export function getGeminiImageModelLabel(value: unknown): string {
   return GEMINI_IMAGE_MODEL_OPTIONS.find((option) => option.id === normalized)?.label || "Nano Banana";
 }
 
-export const GEMINI_IMAGE_MODEL = DEFAULT_GEMINI_IMAGE_MODEL;
-export const GEMINI_IMAGE_MODEL_RESOURCE = getGeminiImageModelResource(DEFAULT_GEMINI_IMAGE_MODEL);

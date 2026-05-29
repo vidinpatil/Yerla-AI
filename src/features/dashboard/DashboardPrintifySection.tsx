@@ -50,7 +50,7 @@ export function DashboardPrintifySection({
             onClick={onOpenPrintify}
             whileTap={{ scale: 0.94 }}
             whileHover={{ scale: 1.04 }}
-            transition={{ type: "spring", stiffness: 500, damping: 20 }}
+            transition={{ type: "spring", stiffness: 500, damping: 30 }}
             className="px-4 py-2 bg-blue-500/15 hover:bg-blue-500/25 text-blue-400 border border-blue-500/20 rounded-xl text-xs font-bold transition-all"
           >
             Setup Printify

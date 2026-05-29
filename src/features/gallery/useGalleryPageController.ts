@@ -2,8 +2,13 @@ import React from "react";
 import { useStore } from "../../store/useStore";
 import type { Design, PrintifyPreflight, PrintifySeoOverrideMap, SeoContent, SeoPreview } from "../../types";
 import { getPrintifyPreflight, getPrintifySeoPreview } from "../../services/api";
+import { fetchWithRetry } from "../../utils/fetchWithRetry";
 import { getConceptPresentation } from "../../utils/marketUi";
-import { getApprovedConceptSummary } from "./galleryHelpers";
+import {
+  GALLERY_PREVIEW_SURFACE_STORAGE_KEY,
+  getApprovedConceptSummary,
+  type GalleryPreviewSurfaceMode,
+} from "./galleryHelpers";
 
 type SeoDraftEditor = {
   title: string;
@@ -64,9 +69,12 @@ export function useGalleryPageController() {
     publishedDesigns,
     hasMorePublished,
     fetchPublishedDesigns,
+    fetchDesigns,
+    fetchStats,
   } = useStore();
 
   const [selectedDesign, setSelectedDesign] = React.useState<Design | null>(null);
+  const [previewSurfaceModes, setPreviewSurfaceModes] = React.useState<Record<number, GalleryPreviewSurfaceMode>>({});
   const [safeVariantStyle, setSafeVariantStyle] = React.useState("");
   const [publishTarget, setPublishTarget] = React.useState<Design | null>(null);
   const [publishPreflight, setPublishPreflight] = React.useState<PrintifyPreflight | null>(null);
@@ -82,6 +90,34 @@ export function useGalleryPageController() {
   }>>({});
 
   React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(GALLERY_PREVIEW_SURFACE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, GalleryPreviewSurfaceMode>;
+      const next: Record<number, GalleryPreviewSurfaceMode> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (value === "light" || value === "grey" || value === "dark" || value === "white" || value === "black") {
+          const id = Number(key);
+          if (Number.isFinite(id) && id > 0) next[id] = value;
+        }
+      }
+      setPreviewSurfaceModes(next);
+    } catch {
+      // Ignore malformed persisted preview state.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(GALLERY_PREVIEW_SURFACE_STORAGE_KEY, JSON.stringify(previewSurfaceModes));
+    } catch {
+      // Ignore persistence failures.
+    }
+  }, [previewSurfaceModes]);
+
+  React.useEffect(() => {
     setSafeVariantStyle(selectedDesign?.style || "");
   }, [selectedDesign?.id, selectedDesign?.style]);
 
@@ -91,6 +127,14 @@ export function useGalleryPageController() {
       return () => decrementActiveModals();
     }
   }, [selectedDesign, incrementActiveModals, decrementActiveModals]);
+
+  React.useEffect(() => {
+    if (!selectedDesign) return;
+    const refreshed = designs.find((design) => design.id === selectedDesign.id);
+    if (refreshed && refreshed !== selectedDesign) {
+      setSelectedDesign(refreshed);
+    }
+  }, [designs, selectedDesign]);
 
   const openPublishPreflight = React.useCallback(
     async (design: Design) => {
@@ -166,6 +210,13 @@ export function useGalleryPageController() {
 
   const selectDesign = React.useCallback((design: Design) => {
     setSelectedDesign(design);
+  }, []);
+
+  const setPreviewSurfaceModeForDesign = React.useCallback((designId: number, mode: GalleryPreviewSurfaceMode) => {
+    setPreviewSurfaceModes((prev) => {
+      if (prev[designId] === mode) return prev;
+      return { ...prev, [designId]: mode };
+    });
   }, []);
 
   const downloadDesign = React.useCallback(
@@ -315,6 +366,55 @@ export function useGalleryPageController() {
     setSelectedDesign(null);
   }, []);
 
+  const [deletingDesignId, setDeletingDesignId] = React.useState<number | null>(null);
+  // The delete-confirm dialog is in-app (GalleryDeleteConfirmDialog), styled to
+  // match the rest of the UI. We track its open state here so the modal can render
+  // unconditionally and animate cleanly. Native window.confirm() is avoided so the
+  // visual flow stays consistent and Tauri builds get a fully in-app dialog.
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
+
+  // Opens the in-app confirmation dialog. The actual destructive call only fires
+  // when the user clicks "Yes, Delete" inside the dialog (which calls confirmDeleteSelectedDesign).
+  const requestDeleteSelectedDesign = React.useCallback(() => {
+    if (!selectedDesign) return;
+    setDeleteConfirmOpen(true);
+  }, [selectedDesign]);
+
+  const cancelDeleteSelectedDesign = React.useCallback(() => {
+    if (deletingDesignId !== null) return; // Don't allow cancel mid-flight.
+    setDeleteConfirmOpen(false);
+  }, [deletingDesignId]);
+
+  // Hard-delete: removes the DB row, the image file on disk, related printify_jobs
+  // + batch_image_jobs, and any cached SEO preview for this design. Backend refuses
+  // if a publish job is currently active — message surfaced to the user via toast.
+  const confirmDeleteSelectedDesign = React.useCallback(async () => {
+    if (!selectedDesign) return;
+    const designId = Number(selectedDesign.id);
+    if (!Number.isFinite(designId) || designId <= 0) return;
+
+    setDeletingDesignId(designId);
+    try {
+      const res = await fetchWithRetry(`/api/designs/${designId}`, { method: "DELETE" });
+      if (!res.ok) {
+        let message = "Failed to delete design";
+        try {
+          const body = await res.json();
+          message = body?.error || message;
+        } catch {}
+        throw new Error(message);
+      }
+      addToast("Design deleted.", "success");
+      setDeleteConfirmOpen(false);
+      setSelectedDesign(null);
+      await Promise.all([fetchDesigns(), fetchPublishedDesigns(true), fetchStats()]);
+    } catch (error: any) {
+      addToast(error?.message || "Could not delete design", "error");
+    } finally {
+      setDeletingDesignId(null);
+    }
+  }, [addToast, fetchDesigns, fetchPublishedDesigns, fetchStats, selectedDesign]);
+
   const downloadSelectedDesign = React.useCallback(() => {
     if (!selectedDesign) return;
     void handleDownloadDesign(selectedDesign);
@@ -362,6 +462,13 @@ export function useGalleryPageController() {
       onOpenBackgroundEditor: openBackgroundEditorForSelectedDesign,
       onOpenPublish: openSelectedDesignPublish,
       onGenerateSaferVariant: generateSaferVariantForSelectedDesign,
+      onDeleteDesign: requestDeleteSelectedDesign,
+      isDeleting: deletingDesignId !== null && deletingDesignId === selectedDesign?.id,
+      previewSurfaceMode: selectedDesign ? (previewSurfaceModes[selectedDesign.id] || "grey") : "grey",
+      onPreviewSurfaceModeChange: (mode: GalleryPreviewSurfaceMode) => {
+        if (!selectedDesign) return;
+        setPreviewSurfaceModeForDesign(selectedDesign.id, mode);
+      },
     },
     filteredDesigns,
     gridProps: {
@@ -370,9 +477,17 @@ export function useGalleryPageController() {
       publishingIds,
       printifyConfig,
       modeTimers,
+      previewSurfaceModes,
       onSelectDesign: selectDesign,
       onDownloadDesign: downloadDesign,
       onOpenPublishPreflight: openPublishPreflightWithRing,
+    },
+    deleteConfirmProps: {
+      isOpen: deleteConfirmOpen,
+      designName: String(selectedDesign?.idea || `Design ${selectedDesign?.id || ""}`),
+      isDeleting: deletingDesignId !== null && deletingDesignId === selectedDesign?.id,
+      onConfirm: confirmDeleteSelectedDesign,
+      onCancel: cancelDeleteSelectedDesign,
     },
     hasMorePublished,
     loadingPreflight,
@@ -395,6 +510,7 @@ export function useGalleryPageController() {
     publishedHistoryProps: {
       publishedDesigns,
       hasMorePublished,
+      previewSurfaceModes,
       onLoadMore: loadMorePublished,
       onSelectDesign: selectDesign,
     },

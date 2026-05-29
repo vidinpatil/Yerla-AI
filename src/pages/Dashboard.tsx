@@ -25,10 +25,16 @@ export default function Dashboard() {
     topTrends,
   } = useDashboardPageController();
 
+  // `layout` was removed from this wrapper. It used to animate every internal
+  // layout change on the page — including ones triggered by harmless SSE
+  // refreshes (stats ticking, job counts updating), which produced a subtle
+  // pixel-shift "blink" across all cards. The page entrance/exit animations
+  // below (initial/animate/exit) stay. Per-list reordering animations (e.g.
+  // API keys in SettingsApiSection) keep their own `layout` prop where it's
+  // actually useful — that one only fires on real list changes.
   return (
     <motion.div
       key="dashboard"
-      layout
       initial={{ opacity: 0, scale: 0.98, y: 20 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.98, y: -20 }}
@@ -42,8 +48,6 @@ export default function Dashboard() {
         onPowerRefresh={openResetConfirm}
       />
       <DashboardStatsGrid stats={stats} batchPendingJobs={batchPendingJobs} />
-      <DashboardApiUsageCard activeUsableKey={activeUsableKey} stats={stats} />
-      <DashboardHighlightsSection topTrends={topTrends} recentDesigns={recentDesigns} />
       <DashboardPrintifySection
         printifyConfig={printifyConfig}
         printifyJobs={printifyJobs}
@@ -51,6 +55,8 @@ export default function Dashboard() {
         recentPrintifyJobs={recentPrintifyJobs}
         onOpenPrintify={openPrintifyTab}
       />
+      <DashboardApiUsageCard activeUsableKey={activeUsableKey} stats={stats} />
+      <DashboardHighlightsSection topTrends={topTrends} recentDesigns={recentDesigns} />
     </motion.div>
   );
 }

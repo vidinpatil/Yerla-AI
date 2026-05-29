@@ -40,11 +40,19 @@ function isRecoverableInspireError(error: any) {
 
 export function registerInspireAnalysisRoutes(router: Router) {
   router.post("/inspire/analyze", async (req: any, res) => {
-    const { imageBase64, mimeType = "image/png", userIdea = "", quantity = 5 } = req.body;
+    const { imageBase64, mimeType = "image/png", userIdea = "", quantity: rawQuantity = 5 } = req.body;
 
     if (!imageBase64) {
       return res.status(400).json({ error: "imageBase64 is required" });
     }
+
+    // Clamp 1-100. Single Gemini call can reliably return ~100 well-formed idea objects;
+    // beyond that the JSON response tends to truncate or skip fields, hurting quality.
+    // If the user ever needs more than 100 in one go, the UI should run multiple analyses.
+    const numericQuantity = Number(rawQuantity);
+    const quantity = Number.isFinite(numericQuantity)
+      ? Math.max(1, Math.min(100, Math.round(numericQuantity)))
+      : 5;
 
     log("info", "INSPIRE", `Enhanced analysis requested. userIdea="${userIdea || "none"}" quantity=${quantity}`);
 
@@ -77,11 +85,24 @@ export function registerInspireAnalysisRoutes(router: Router) {
         const ideas = await callTextGemini(async (ai) => {
           const result = await ai.models.generateContent({
             model: "gemini-2.5-flash",
+            // Pass BOTH the uploaded image AND the analysis text. Previously this step
+            // ran on the text summary alone — losing subtle visual cues (the animal's
+            // pose, the color rhythm, line-weight). With the image attached, the model
+            // can brainstorm ideas that match the visual mood while picking DIFFERENT
+            // subjects, animals, and slogans per the buildInspiredIdeasPrompt rules.
             contents: [{
               role: "user",
-              parts: [{
-                text: buildInspiredIdeasPrompt(analysis, userIdea, quantity),
-              }],
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: imageBase64,
+                  },
+                },
+                {
+                  text: buildInspiredIdeasPrompt(analysis, userIdea, quantity),
+                },
+              ],
             }],
             config: {
               responseMimeType: "application/json",

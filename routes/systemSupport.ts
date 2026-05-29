@@ -193,7 +193,7 @@ export const serializeJsonField = (value: unknown, fallback: string) => {
 export function buildBackupPayload() {
   const apiKeys = db.prepare(`
     SELECT key, label, key_type, status, is_verified
-    FROM api_keys 
+    FROM api_keys
     WHERE label != 'Default System Key'
   `).all();
   const externalApiKeys = db.prepare(`
@@ -202,7 +202,21 @@ export function buildBackupPayload() {
     ORDER BY created_at ASC
   `).all();
 
+  // Includes SEO model preference keys (seo_text_models, seo_vision_models),
+  // speed_mode, printify_safe_mode, ai_access public base URL, etc.
+  // Everything that lives in the settings table gets one-shot backup.
   const settings = db.prepare("SELECT key, value FROM settings").all();
+
+  // Printify stores (api_key + shop_id per marketplace). We back this up
+  // explicitly because the previous payload only included templates, which
+  // forced the user to re-paste every store's credentials after a restore.
+  // Templates carry a store_id foreign key, so stores must be restored first
+  // for templates to bind correctly to the right marketplace.
+  const printifyStores = db.prepare(`
+    SELECT name, api_key, shop_id, shop_name, marketplace, is_active, is_default
+    FROM printify_stores
+    ORDER BY created_at ASC
+  `).all();
 
   const templates = db.prepare(`
     SELECT name, blueprint_id, print_provider_id, variant_ids, price_markup, design_settings,
@@ -212,19 +226,27 @@ export function buildBackupPayload() {
   `).all();
 
   return {
-    version: 2,
+    version: 3,
     created_at: new Date().toISOString(),
     app: BACKUP_APP_NAME,
     legacy_apps: [...LEGACY_BACKUP_APPS],
     api_keys: apiKeys,
     external_api_keys: externalApiKeys,
     settings,
+    printify_stores: printifyStores,
     templates,
   };
 }
 
 export function restoreBackupPayload(backup: any) {
-  const results = { keys_restored: 0, external_api_keys_restored: 0, templates_restored: 0, settings_restored: 0, skipped: 0 };
+  const results = {
+    keys_restored: 0,
+    external_api_keys_restored: 0,
+    printify_stores_restored: 0,
+    templates_restored: 0,
+    settings_restored: 0,
+    skipped: 0,
+  };
 
   const restoreTransaction = db.transaction(() => {
     if (Array.isArray(backup.api_keys)) {
@@ -296,6 +318,52 @@ export function restoreBackupPayload(backup: any) {
           ON CONFLICT(key) DO UPDATE SET value = excluded.value
         `).run(s.key, s.value ?? "");
         results.settings_restored++;
+      }
+    }
+
+    // Restore Printify stores BEFORE templates so template.store_id foreign
+    // keys (if we ever add them to the template restore loop) can resolve.
+    // Match by `name` for idempotent upsert so the user can re-import the
+    // same backup without duplicate store rows.
+    // Older backups (version <= 2) won't have this field — the Array.isArray
+    // guard makes that case a no-op so legacy NANA POD APP backups still load.
+    if (Array.isArray(backup.printify_stores)) {
+      for (const s of backup.printify_stores) {
+        const storeName = String(s?.name || "").trim();
+        const apiKey = String(s?.api_key || "").trim();
+        const shopId = String(s?.shop_id || "").trim();
+        if (!storeName || !apiKey || !shopId) {
+          results.skipped++;
+          continue;
+        }
+        try {
+          const existing = db.prepare("SELECT id FROM printify_stores WHERE name = ?").get(storeName) as any;
+          const storeParams = [
+            storeName,
+            apiKey,
+            shopId,
+            String(s?.shop_name || ""),
+            String(s?.marketplace || "generic").toLowerCase() || "generic",
+            s?.is_active === 0 ? 0 : 1,
+            s?.is_default === 1 ? 1 : 0,
+          ];
+          if (existing) {
+            db.prepare(`
+              UPDATE printify_stores
+              SET name = ?, api_key = ?, shop_id = ?, shop_name = ?, marketplace = ?,
+                  is_active = ?, is_default = ?, updated_at = CURRENT_TIMESTAMP
+              WHERE id = ?
+            `).run(...storeParams, existing.id);
+          } else {
+            db.prepare(`
+              INSERT INTO printify_stores (name, api_key, shop_id, shop_name, marketplace, is_active, is_default, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            `).run(...storeParams);
+          }
+          results.printify_stores_restored++;
+        } catch {
+          results.skipped++;
+        }
       }
     }
 
@@ -407,29 +475,38 @@ export async function performFullSystemReset(preview: FullResetPreview) {
   };
 }
 
-export function performPartialSystemReset() {
+export async function performPartialSystemReset() {
+  // Power Refresh — clears research/design work AND log/media cache, but
+  // preserves Printify shop + templates + Gemini keys + app settings so the
+  // user can resume work immediately without reconfiguring anything.
   db.prepare("DELETE FROM printify_jobs").run();
   db.prepare("DELETE FROM designs").run();
   db.prepare("DELETE FROM keywords").run();
   db.prepare("DELETE FROM trends").run();
+  // research_cache + batch_image_jobs are tied to designs/keywords, so clear
+  // them in lockstep otherwise the user sees stale cached AI analysis after
+  // the next scan.
+  try { db.prepare("DELETE FROM research_cache").run(); } catch { /* table optional on older installs */ }
+  try { db.prepare("DELETE FROM batch_image_jobs").run(); } catch { /* table optional */ }
 
-  const deleteDirRecursive = (dir: string) => {
-    if (fs.existsSync(dir)) {
-      const files = fs.readdirSync(dir);
-      for (const file of files) {
-        const filePath = path.join(dir, file);
-        if (fs.statSync(filePath).isDirectory()) {
-          deleteDirRecursive(filePath);
-        } else {
-          fs.unlinkSync(filePath);
-        }
-      }
-      fs.rmdirSync(dir);
-    }
-  };
+  // Clear the in-memory log buffer so the dashboard log feed starts fresh too.
+  logBuffer.length = 0;
 
-  deleteDirRecursive(uploadsDir);
-  deleteDirRecursive(generatedDesignsDir);
+  // Use the same safe assert-within-data-root helper as the full reset so we
+  // never accidentally rm something outside the app data folder.
+  for (const dir of [uploadsDir, generatedDesignsDir]) {
+    assertSafeResetPath(dir);
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 2 });
+    await fs.promises.mkdir(dir, { recursive: true });
+  }
+
+  // Recreate the required subdirectories so the next image/export call doesn't
+  // crash with ENOENT. (uploadsDir+generatedDesignsDir already recreated above;
+  // approvedDesignsDir + thumbnailsDir are nested inside.)
+  for (const dir of [approvedDesignsDir, thumbnailsDir]) {
+    assertSafeResetPath(dir);
+    await fs.promises.mkdir(dir, { recursive: true });
+  }
 }
 
 export async function clearMediaCache() {

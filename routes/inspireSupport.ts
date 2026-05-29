@@ -283,32 +283,89 @@ Return valid JSON:
 }
 
 export function buildInspiredIdeasPrompt(analysis: any, userIdea: string, quantity: number) {
-  const ideaPrompt = userIdea
-    ? `MANDATORY USER DIRECTION: "${userIdea}". This instruction has highest priority. Every idea must clearly follow it while still preserving the analyzed commercial spirit. Do not ignore, dilute, or generalize it.`
-    : "Based purely on the analysis, generate fresh original design ideas with the same commercial soul.";
+  const trimmedUserIdea = String(userIdea || "").trim();
+  const hasUserDirection = trimmedUserIdea.length > 0;
 
-  return `You are a professional POD designer. Create ORIGINAL designs inspired by:
+  // When the user typed something into the optional prompt box, it OVERRIDES every
+  // other rule in this prompt. The model must follow it literally — even if it
+  // conflicts with rules like "use a different animal" or "different composition".
+  // The user knows what they want. Don't second-guess them.
+  const userDirectionBlock = hasUserDirection
+    ? `╔══════════════════════════════════════════════════════════════════════╗
+║ ABSOLUTE TOP-PRIORITY USER DIRECTION — OVERRIDES EVERY RULE BELOW   ║
+╚══════════════════════════════════════════════════════════════════════╝
+The user typed this direction into the Inspire Lab prompt box. You MUST follow it literally and exactly. It supersedes every rule, default, or guideline that appears later in this prompt.
+
+USER DIRECTION: "${trimmedUserIdea}"
+
+How to obey:
+- If the user direction says "use a fox" but the reference image also has a fox, USE A FOX anyway. The user's direction wins.
+- If the user direction asks for specific slogans, themes, or styles, follow them exactly without paraphrasing or generalizing.
+- If a rule below would force a contradiction (e.g. "use a different animal" vs. user wants a fox), ignore that rule.
+- Only apply rules below to fill in the gaps the user direction doesn't address.
+
+Now read the rest of this prompt, treating every rule as "apply unless it conflicts with the user direction above".
+
+`
+    : `Use both the uploaded image AND the analysis text below to generate fresh, original design ideas that share the visual mood but feel like NEW designs — not variations of the same artwork.
+
+`;
+
+  return `${userDirectionBlock}You are a professional POD designer. You are looking at an uploaded reference image (attached above) and an analysis of that image (below). Your job is to brainstorm ${quantity} ORIGINAL design ideas that capture the same visual MOOD as the reference, but use DIFFERENT subjects, DIFFERENT animals/objects, DIFFERENT scenes, DIFFERENT text, and DIFFERENT slogans${hasUserDirection ? " (UNLESS the user direction above says otherwise — user direction wins)" : ""}. Each idea should feel like a sibling of the reference — same buyer would buy them — without being a remix of the same artwork.
+
+REFERENCE ANALYSIS (from looking at the same image attached above):
 - Style: ${analysis.visual_style}
 - Vibe: ${analysis.emotional_angle}
 - Niche: ${analysis.niche}
 - Buyer: ${analysis.buyer_persona}
-- Protected elements to avoid: ${analysis.protected_elements_to_avoid || "No obvious protected elements detected, but keep it clearly original."}
+- Color rhythm: ${Array.isArray(analysis.color_palette) ? analysis.color_palette.join(", ") : "see image"}
+- Composition feel: ${analysis.composition_layout || analysis.composition || "see image"}
+- Protected elements to AVOID copying: ${analysis.protected_elements_to_avoid || "No obvious protected elements detected, but keep it clearly original."}
 - Reference IP risk note: ${analysis.reference_ip_risk || "No clear IP flags found."}
 
-DIRECTION: ${ideaPrompt}
+WHAT TO KEEP from the reference:
+- The visual MOOD (cozy, playful, sarcastic, vintage, etc.)
+- The STYLE feel (line-art weight, color palette family, typography personality)
+- The BUYER and the niche (so the new ideas appeal to the same shopper)
 
-RULES:
-- 100% original slogans. Never copy the wording of the base image.
-- Capture the "feeling" but create a new story.
-- Choose a clear niche branch and commercial angle before writing each design.
+WHAT TO CHANGE${hasUserDirection ? " (apply only where it doesn't conflict with the user direction at top)" : " (mandatory — the new ideas must NOT clone the reference)"}:
+- The subject / character. If the reference has an animal, EVERY new idea must use a DIFFERENT animal (or a non-animal subject). Look at the image: identify the exact species (e.g. "fox"), then choose 5 different ones for the 5 ideas (e.g. raccoon, otter, cat, owl, hedgehog — pick what FITS the same buyer/vibe).
+- The exact visible text and slogan. NEVER reuse the reference's visible wording, never reuse any 2+ word phrase from it. The new slogan must be a fresh thought a real human would write, not a paraphrase.
+- The specific composition (if the reference is a circular crest, try a stack or banner; if it's a single character, try a duo or a typographic lead).
+- The exact color combination (same palette FAMILY but a different mix or ratio).
+
+ACROSS THE ${quantity} IDEAS:
+- Each idea must have a DIFFERENT central subject (no two with the same animal/object).
+- Each slogan must be 100% original — no two slogans should share more than 2 root words.
+- Pick a clear niche_branch and commercial_angle BEFORE writing each design.
 - Keep the buyer persona central when deciding slogan voice, emotional hook, gifting intent, and commercial logic.
-- When useful, add a SECONDARY commercial angle so the buyer motivation stays sharp instead of generic.
+- When useful, add a SECONDARY commercial angle so the buyer motivation stays sharp.
 - Make the slogan, buyer hook, and visual direction feel wearable for this exact buyer, not just for the broad niche.
 - Avoid brand names, character names, team names, song lyrics, movie titles, or anything that sounds like protected IP.
-- Available styles: ${styleNames.join(", ")}
-- Commercial angles:
+
+HUMOR & SLOGAN QUALITY (read this carefully — this is the difference between a listing that sells and one that gets scrolled past):
+- Slogans must sound like a HUMAN seller wrote them on a quiet Sunday — not like an AI prompt response. Specific, observational, deadpan, slightly self-aware. The kind of line a real shopper would screenshot and send to a friend.
+- Pick a clear humor MECHANISM per slogan from this list (don't say which one — just USE it): observational ("[Niche thing only the buyer notices]"), absurd juxtaposition ("[Mundane activity] but [unexpected stakes]"), deadpan understatement ("[Massive thing], casually"), insider in-joke ("[Phrase only the niche audience would get]"), wordplay that lands once and stops, self-aware confession ("[Buyer's actual lived experience as a one-liner]"), wholesome niche-pride statement.
+- BANNED slogan patterns — never produce any of these AI-generic clichés. They feel hollow because everyone uses them:
+  * "I'm not just a [X], I'm a [Y]" — overused on every POD listing on Earth.
+  * "Just here for the [X]" — generic.
+  * "Powered by [coffee/caffeine/sarcasm/etc.]" — exhausted format.
+  * "[Activity] mode: ON / activated / engaged" — robotic.
+  * "Crazy [X] lady / mom / dad / lover" — landfill phrase.
+  * "Born to [X], forced to [Y]" — overused.
+  * "[X] is my cardio / therapy / love language" — overused.
+  * "Will [X] for [Y]" — landfill phrase.
+  * "Sorry, [X] is calling" — overused.
+  * Anything starting with "Live, Laugh, [X]" — instant scroll-past.
+- The slogan should be SHORT and READABLE on a t-shirt (typically 3-8 words, sometimes a tight 2-line setup-punchline). Long blocks of text don't print well and don't convert.
+- The slogan must connect to the SUBJECT you chose in visual_description. If the design shows a raccoon, the slogan should make sense for a raccoon — not a generic "animal lover" line.
+- visual_description should describe the design like a designer briefing an illustrator: "A single raccoon mid-yawn holding a coffee mug, drawn in clean line-art, centered, with the slogan stacked underneath." — not "a cute animal design".
+
+Available styles: ${styleNames.join(", ")}
+
+Commercial angles:
 ${buildCommercialAnglePromptList()}
- 
+
 Return JSON array of ${quantity} objects with slogan, niche_branch, commercial_angle, secondary_commercial_angle, commercial_angle_reason, buyer_hook, visual_description, creative_direction, style, style_reason, commercial_logic, originality_score, trademark_risk.`;
 }
 
@@ -329,8 +386,29 @@ export function buildPrimaryInspireImagePrompt(params: {
 }) {
   const palette = params.analysis?.color_palette || [];
   const layout = params.analysis?.composition_layout || "Centered Apparel Graphic";
+  const trimmedUserDirection = String(params.userDirection || "").trim();
+  const hasUserDirection = trimmedUserDirection.length > 0;
+  const trimmedRefinement = String(params.refinementText || "").trim();
+  const hasRefinement = trimmedRefinement.length > 0;
 
-  return `
+  // When the user typed anything into the optional prompt box (userDirection) or a
+  // per-idea refinement, it OVERRIDES every other rule below. The user's wish wins
+  // even over the "use a different animal" / "different palette mix" defaults.
+  const overrideBlock = (hasUserDirection || hasRefinement)
+    ? `
+╔══════════════════════════════════════════════════════════════════════╗
+║ ABSOLUTE TOP-PRIORITY OVERRIDE — FOLLOW THIS BEFORE ANY OTHER RULE  ║
+╚══════════════════════════════════════════════════════════════════════╝
+${hasUserDirection ? `USER DIRECTION: "${trimmedUserDirection}"` : ""}
+${hasRefinement ? `USER REFINEMENT FOR THIS IDEA: "${trimmedRefinement}"` : ""}
+
+Follow this literally. If any rule further down conflicts with the user's wish
+(e.g. user asks for the same animal that was in the reference), the user wins.
+Apply the rules below only to fill in details the user did not specify.
+`
+    : "";
+
+  return `${overrideBlock}
 Create a premium apparel graphic for the design idea: "${params.idea}"
 STYLE: ${params.style}
 LAYOUT STRUCTURE: ${layout}
@@ -344,17 +422,18 @@ CREATIVE DIRECTION: ${params.creative_direction}
 STYLE REASON: ${params.style_reason || "Use the chosen style only if it strengthens apparel readability and commercial appeal."}
 COLOR PALETTE: ${palette.join(", ")} (Strictly adhere to these colors)
 REFERENCE SAFETY NOTE: ${params.analysis?.protected_elements_to_avoid || "Avoid copying any protected symbols, brand references, or recognizable IP."}
-${params.userDirection ? `MANDATORY USER DIRECTION: ${params.userDirection}` : ""}
-${params.refinementText ? `MANDATORY USER REFINEMENT: ${params.refinementText}` : ""}
-
 ${AESTHETIC_RULES}
 
-CRITICAL OUTPUT RULES:
+CRITICAL OUTPUT RULES${(hasUserDirection || hasRefinement) ? " (apply ONLY where they don't conflict with the user override at top — user wins on every conflict)" : ""}:
 - Keep the artwork crisp, sharp, and production-ready.
-- Use the uploaded image as a structural reference for composition, balance, and mood, but create a clearly original graphic.
+- The uploaded image is a MOOD reference, NOT a template. Match its visual style, palette family, composition rhythm, and emotional feel — but the new graphic MUST be clearly different from the reference.
+- MANDATORY differences from the reference image${(hasUserDirection || hasRefinement) ? " (skip any rule the user override contradicts)" : ""}:
+  * Different central subject — if the reference shows a fox, use a different animal/object; if it shows a person, use a different scene. Use the subject described in VISUAL DESCRIPTION above, NOT the one from the reference image.
+  * COMPLETELY DIFFERENT TEXT/SLOGAN: render only the slogan "${params.idea}" on the new artwork. NEVER copy, paraphrase, echo, or include any words that appear visibly on the reference image. Treat the reference as a silent style mood-board — its text is invisible to you for this generation.
+  * Different specific composition — keep the same structural family (e.g. circular badge → badge), but rearrange the elements.
+  * Same palette FAMILY, different mix — if the reference is "sage green + cream + brown", use those families but in a different ratio or with one accent swapped.
+- The only text rendered in the new image is the slogan from DESIGN IDEA above. Spell it exactly as written — no auto-corrections, no synonym swaps, no paraphrasing.
 - Make the visual tone, icon choices, and typography feel tailored to the stated buyer persona and commercial angle.
-- Obey the user refinement exactly when provided.
-- Obey the user direction exactly when provided.
 - Preserve a clean transparent-ready silhouette with simple separation from the background.
 `.trim();
 }

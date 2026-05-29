@@ -5,9 +5,12 @@ import { fetchWithRetry } from "../../utils/fetchWithRetry";
 import { getConceptPresentation } from "../../utils/marketUi";
 import { useStore } from "../../store/useStore";
 import {
+  GENERATION_PREVIEW_SURFACE_STORAGE_KEY,
   getDesignGroupKey,
+  isManualUploadedDesign,
   type GenerationConceptSummary,
   type GenerationPreviewMode,
+  type GenerationPreviewSurfaceMode,
 } from "./generationPresentation";
 
 export type GenerationGroupEntry = [string, Design[]];
@@ -41,12 +44,40 @@ export function useGenerationPageController() {
     handleGenerateSaferVariant,
     handleApprove,
     handleReject,
-    handleDeepClean,
     setDesignRefinement,
   } = useStore();
 
   const [safeVariantStyles, setSafeVariantStyles] = React.useState<Record<number, string>>({});
   const [previewModes, setPreviewModes] = React.useState<Record<number, GenerationPreviewMode>>({});
+  const [previewSurfaceModes, setPreviewSurfaceModes] = React.useState<Record<number, GenerationPreviewSurfaceMode>>({});
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(GENERATION_PREVIEW_SURFACE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, GenerationPreviewSurfaceMode>;
+      const next: Record<number, GenerationPreviewSurfaceMode> = {};
+      for (const [key, value] of Object.entries(parsed)) {
+        if (value === "light" || value === "grey" || value === "dark" || value === "white" || value === "black") {
+          const id = Number(key);
+          if (Number.isFinite(id) && id > 0) next[id] = value;
+        }
+      }
+      setPreviewSurfaceModes(next);
+    } catch {
+      // Ignore malformed persisted preview surface state.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(GENERATION_PREVIEW_SURFACE_STORAGE_KEY, JSON.stringify(previewSurfaceModes));
+    } catch {
+      // Ignore persistence failures.
+    }
+  }, [previewSurfaceModes]);
 
   const isImageGenerationActive = React.useCallback((design: Design) => {
     const imageTask = backgroundTasks.find((task) => task.id === `image-${design.id}`);
@@ -162,6 +193,13 @@ export function useGenerationPageController() {
     [],
   );
 
+  const setPreviewSurfaceMode = React.useCallback((designId: number, mode: GenerationPreviewSurfaceMode) => {
+    setPreviewSurfaceModes((prev) => {
+      if (prev[designId] === mode) return prev;
+      return { ...prev, [designId]: mode };
+    });
+  }, []);
+
   const pendingGenerationDesigns = React.useMemo(
     () => designs.filter((design) => design.status === "pending" && !design.image_url),
     [designs],
@@ -172,9 +210,19 @@ export function useGenerationPageController() {
     [designs],
   );
 
+  const manualUploadedDesigns = React.useMemo(
+    () => pendingDesigns.filter((design) => isManualUploadedDesign(design)),
+    [pendingDesigns],
+  );
+
+  const generatedPendingDesigns = React.useMemo(
+    () => pendingDesigns.filter((design) => !isManualUploadedDesign(design)),
+    [pendingDesigns],
+  );
+
   const groupedDesigns = React.useMemo<GenerationGroupEntry[]>(() => {
     const groups: Record<string, Design[]> = {};
-    pendingDesigns.forEach((design) => {
+    generatedPendingDesigns.forEach((design) => {
       const groupKey = getDesignGroupKey(design);
       if (!groups[groupKey]) {
         groups[groupKey] = [];
@@ -182,7 +230,7 @@ export function useGenerationPageController() {
       groups[groupKey].push(design);
     });
     return Object.entries(groups);
-  }, [pendingDesigns]);
+  }, [generatedPendingDesigns]);
 
   const conceptSummary = React.useMemo<GenerationConceptSummary>(
     () =>
@@ -230,7 +278,6 @@ export function useGenerationPageController() {
     getSafeVariantStyle,
     groupedDesigns,
     handleApprove,
-    handleDeepClean,
     handleGenerateAllImages,
     handleGenerateImage,
     handleGenerateMoreVariant,
@@ -238,18 +285,22 @@ export function useGenerationPageController() {
     handlePreviewError,
     handleReject,
     loading,
+    manualUploadedDesigns,
     modeTimers,
     isImageGenerationActive,
     openBackgroundEditorForDesign,
     pendingDesigns,
+    generatedPendingDesigns,
     pendingGenerationDesigns,
     previewModes,
+    previewSurfaceModes,
     processingIds,
     processingKeys,
     setDesignRefinement,
     setGenerationAspectRatio,
     setPromptMode,
     setImageModel,
+    setPreviewSurfaceMode,
     setSafeVariantStyle,
     speedMode,
   };

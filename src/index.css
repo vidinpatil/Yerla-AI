@@ -43,11 +43,13 @@ body {
   min-height: 100vh;
 }
 
-/* iOS-style spring cubic-bezier: overshoots then settles */
+/* iOS-style spring cubic-bezier: gentle ease with at most a hair of overshoot.
+ * --spring-bounce was removed to keep button presses feeling crisp instead of
+ * wobbly — every variant below now lands within ~1.0 (no real overshoot).
+ */
 :root {
-  --spring-ios: cubic-bezier(0.17, 0.67, 0.16, 0.99);
-  --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --spring-gentle: cubic-bezier(0.25, 1.1, 0.5, 1);
+  --spring-ios: cubic-bezier(0.17, 0.67, 0.3, 0.98);
+  --spring-gentle: cubic-bezier(0.25, 1, 0.5, 1);
   --spring-stiff: cubic-bezier(0.16, 1, 0.3, 1);
   --spring: var(--spring-ios);
   --spring-fast: cubic-bezier(0.1, 0.9, 0.2, 1);
@@ -72,59 +74,36 @@ body {
   box-shadow: 0 4px 24px 0 rgba(0, 0, 0, 0.5);
 }
 
-/* Primary action button - iOS Squish Effect */
+/* Primary action button. No translate/lift — just a subtle press scale on
+ * click and a color/shadow change on hover. The previous translateY(-1px) +
+ * scale(1.01) on hover caused noticeable wobble when re-renders rippled
+ * through the parent card. */
 .btn-primary {
   @apply px-4 py-2 bg-emerald-500 text-white rounded-xl font-semibold disabled:opacity-50 disabled:pointer-events-none gpu-accelerated;
-  transition: transform 0.18s var(--spring-ios), background-color 0.18s ease, box-shadow 0.18s ease;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease, transform 0.12s ease;
 }
 .btn-primary:hover {
   @apply bg-emerald-400;
-  transform: translateY(-1px) scale(1.01);
-  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.24);
+  box-shadow: 0 8px 20px rgba(16, 185, 129, 0.18);
 }
 .btn-primary:active {
-  transform: scale(0.97);
+  transform: scale(0.98);
   @apply brightness-90;
 }
 
-/* Secondary button */
-.btn-secondary {
-  @apply px-4 py-2 bg-zinc-800/80 hover:bg-zinc-700 text-white rounded-xl font-semibold gpu-accelerated;
-  transition: background-color 0.2s ease, transform 0.3s var(--spring-ios);
-}
-.btn-secondary:hover {
-  transform: scale(1.02);
-}
-.btn-secondary:active {
-  transform: scale(0.96);
-  transition: transform 0.1s var(--spring-stiff);
-}
-
-/* iOS Card - Subtle lift and scale */
+/* Section card — used to wrap Printify / Settings / etc. panels. The previous
+ * hover lift (translateY(-3px) + scale(1.003)) made the entire panel jitter
+ * whenever the cursor entered it, especially after any click inside it caused
+ * a re-render. Now hover only brightens the border + adds a soft shadow.
+ * The :active rule is intentionally removed: clicks on buttons inside the
+ * panel should not cause the panel itself to shrink. */
 .spring-card {
   @apply gpu-accelerated;
-  transition: transform 0.4s var(--spring-ios), box-shadow 0.4s ease, border-color 0.3s ease;
+  transition: box-shadow 0.3s ease, border-color 0.25s ease;
 }
 .spring-card:hover {
-  transform: translateY(-3px) scale(1.003);
-  box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.42);
-  @apply border-white/20;
-}
-.spring-card:active {
-  transform: scale(0.985);
-  transition: transform 0.15s var(--spring-stiff);
-}
-
-/* Icon button */
-.btn-icon {
-  @apply gpu-accelerated;
-  transition: transform 0.3s var(--spring-ios), color 0.2s ease, background-color 0.2s ease;
-}
-.btn-icon:hover {
-  transform: scale(1.1);
-}
-.btn-icon:active {
-  transform: scale(0.9);
+  box-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.45);
+  @apply border-white/15;
 }
 
 /* Elastic Scroll Container - single definition, GPU accelerated */
@@ -167,31 +146,6 @@ body {
 @keyframes modalIn {
   from { opacity: 0; transform: scale(0.88) translateY(20px); }
   to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-
-/* Tab active indicator bounce */
-.tab-spring {
-  transition: transform 0.15s var(--spring), background-color 0.15s ease, color 0.15s ease;
-}
-.tab-spring:hover {
-  transform: scale(1.04);
-}
-.tab-spring:active {
-  transform: scale(0.94);
-}
-
-/* Floating action bounce */
-.fab-spring {
-  transition: transform 0.18s var(--spring), box-shadow 0.18s ease;
-  will-change: transform;
-}
-.fab-spring:hover {
-  transform: scale(1.06) translateY(-2px);
-  box-shadow: 0 8px 25px rgba(16,185,129,0.4);
-}
-.fab-spring:active {
-  transform: scale(0.93);
-  transition: transform 0.07s var(--spring-fast);
 }
 
 /* Custom scrollbar */

@@ -9,6 +9,12 @@ type NewAiClient = {
   rate_limit_per_min: number;
 };
 
+type PendingAiKeyAction = {
+  kind: "revoke" | "delete";
+  id: number;
+  label: string;
+};
+
 export function useSettingsAiAccess(addToast: AddToast) {
   const [aiAccess, setAiAccess] = React.useState<any>(null);
   const [loadingAiAccess, setLoadingAiAccess] = React.useState(true);
@@ -18,6 +24,7 @@ export function useSettingsAiAccess(addToast: AddToast) {
   const [creatingAiClient, setCreatingAiClient] = React.useState(false);
   const [latestCreatedAiKey, setLatestCreatedAiKey] = React.useState<any>(null);
   const [workingAiKeyIds, setWorkingAiKeyIds] = React.useState<Set<number>>(new Set());
+  const [pendingAction, setPendingAction] = React.useState<PendingAiKeyAction | null>(null);
 
   const loadAiAccess = React.useCallback(async () => {
     setLoadingAiAccess(true);
@@ -136,15 +143,40 @@ export function useSettingsAiAccess(addToast: AddToast) {
     }
   }, [addToast]);
 
-  const handleRevokeAiAccessKey = React.useCallback(async (id: number) => {
-    if (!confirm("Revoke this AI access key? Existing clients using it will stop working immediately.")) return;
-    await runAiKeyMutation(id, "POST", `/api/settings/ai-access/keys/${id}/revoke`, "AI access key revoked.");
-  }, [runAiKeyMutation]);
+  // External keys are mapped by id to recover the label when the user confirms.
+  const aiKeyLabelById = React.useMemo(() => {
+    const map = new Map<number, string>();
+    for (const key of aiAccess?.externalApiKeys || []) {
+      map.set(key.id, String(key.label || "this AI access key"));
+    }
+    return map;
+  }, [aiAccess?.externalApiKeys]);
 
-  const handleDeleteAiAccessKey = React.useCallback(async (id: number) => {
-    if (!confirm("Delete this AI access key permanently?")) return;
-    await runAiKeyMutation(id, "DELETE", `/api/settings/ai-access/keys/${id}`, "AI access key deleted.");
-  }, [runAiKeyMutation]);
+  const handleRevokeAiAccessKey = React.useCallback((id: number) => {
+    setPendingAction({ kind: "revoke", id, label: aiKeyLabelById.get(id) || "this AI access key" });
+  }, [aiKeyLabelById]);
+
+  const handleDeleteAiAccessKey = React.useCallback((id: number) => {
+    setPendingAction({ kind: "delete", id, label: aiKeyLabelById.get(id) || "this AI access key" });
+  }, [aiKeyLabelById]);
+
+  const dismissPendingAction = React.useCallback(() => {
+    setPendingAction((current) => {
+      if (current && workingAiKeyIds.has(current.id)) return current;
+      return null;
+    });
+  }, [workingAiKeyIds]);
+
+  const confirmPendingAction = React.useCallback(async () => {
+    if (!pendingAction) return;
+    const { id, kind } = pendingAction;
+    if (kind === "revoke") {
+      await runAiKeyMutation(id, "POST", `/api/settings/ai-access/keys/${id}/revoke`, "AI access key revoked.");
+    } else {
+      await runAiKeyMutation(id, "DELETE", `/api/settings/ai-access/keys/${id}`, "AI access key deleted.");
+    }
+    setPendingAction(null);
+  }, [pendingAction, runAiKeyMutation]);
 
   return {
     aiAccess,
@@ -163,5 +195,8 @@ export function useSettingsAiAccess(addToast: AddToast) {
     handleCreateAiAccessKey,
     handleRevokeAiAccessKey,
     handleDeleteAiAccessKey,
+    pendingAction,
+    confirmPendingAction,
+    dismissPendingAction,
   };
 }

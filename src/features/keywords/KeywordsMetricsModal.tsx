@@ -31,9 +31,9 @@ export function KeywordsMetricsModal({ show, onClose }: KeywordsMetricsModalProp
               <h2 className="text-xl font-display font-bold">Understanding the Metrics</h2>
               <motion.button
                 onClick={onClose}
-                whileTap={{ scale: 0.85, rotate: -10 }}
-                whileHover={{ scale: 1.1 }}
-                transition={{ type: "spring", stiffness: 600, damping: 18 }}
+                whileTap={{ scale: 0.94 }}
+                whileHover={{ scale: 1.05 }}
+                transition={{ type: "spring", stiffness: 500, damping: 32 }}
                 className="p-2 text-zinc-500 hover:text-white transition-colors"
               >
                 <X size={20} />

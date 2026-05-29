@@ -1,7 +1,173 @@
+import { isLikelyGarbageSeoSourceText } from "./seoContext.ts";
+
 const SEO_BRAND_RISK_PATTERNS = [
   /\b(?:disney|marvel|pokemon|star wars|harry potter|barbie|lego|minecraft|nintendo|playstation|xbox|valorant|counter[\s-]?strike|tesla|adidas|nike|sanrio|hello kitty|pixar|nba|nfl|nhl|mlb)\b/i,
   /(?:\u00AE|\u2122|\u00C2\u00AE|\u00E2\u201E\u00A2)/,
 ] as const;
+
+// \u2500\u2500 Marketplace-common visual junk \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+// Emojis and decorative symbols (stars, hearts, etc.) hurt CTR on BOTH Etsy and Amazon.
+// Etsy's style guide flags them as spammy; Amazon's automated scanner rejects them.
+const EMOJI_PATTERN = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{1F000}-\u{1F2FF}]/gu;
+const DECORATIVE_SYMBOL_PATTERN = /[\u2605\u2606\u2730\u2665\u2666\u2663\u2660\u2713\u2717\u2718\u2714\u2726\u2727\u2729\u272A\u272B\u272C\u272D\u272E\u272F\u2730\u2764\uFE0F\u2661]/g;
+
+// Trademark symbols: Amazon's bullet/title policy bans all of them. Etsy allows \u2122 \u00A9 but
+// not \u00AE in titles (less common usage in handmade context \u2014 strip defensively).
+const TRADEMARK_AMAZON = /[\u2122\u00AE\u00A9]/g;
+const TRADEMARK_ETSY = /[\u00AE]/g;
+
+// Amazon Seller Central January 2025 title policy: these special characters are not
+// allowed unless they form part of an actual brand name. Etsy permits most of these.
+const AMAZON_BANNED_TITLE_CHARS = /[!$?_{}^\u00AC\u00A6]/g;
+
+// \u2500\u2500 Banned claims: shared base + marketplace-specific extras \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+// Medical claims and overt promotional language are banned on BOTH Etsy and Amazon.
+// Etsy's medical-claims policy is strict enough to delist offending items
+// (see https://www.etsy.com/legal/policy/medical-claims/).
+const MEDICAL_CLAIM_PATTERNS: RegExp[] = [
+  /\b(?:cure[sd]?|treats?|heals?|prevents?|diagnose[sd]?|remedy|relieves? pain)\b/i,
+  /\banti[-\s]?(?:bacterial|viral|inflammatory|microbial|fungal)\b/i,
+  /\b(?:weight loss|fat burn(?:er|ing)?)\b/i,
+  /\b(?:bleach|lighten|whiten)\s+(?:skin|teeth)\b/i,
+];
+const PROMOTIONAL_CLAIM_PATTERNS: RegExp[] = [
+  /\b#\s?1\b/,
+  /\bbest[\s-]?sell(?:er|ing)\b/i,
+  /\btop[\s-]?rated\b/i,
+  /\b(?:money[\s-]?back|unconditional)\s+guarante/i,
+  /\bsatisfaction guaranteed\b/i,
+  /\bfree shipping\b/i,
+  /\blimited[\s-]?time\b/i,
+  /\b(?:discount|sale|promo|coupon|clearance)\b/i,
+  /\b(?:click here|visit our|our website|www\.)\b/i,
+];
+// Amazon-specific extras: eco-friendly and bamboo/soy claims are explicitly listed in
+// Amazon's bullet-point policy. Etsy doesn't prohibit these the same way.
+const AMAZON_ONLY_BANNED_CLAIM_PATTERNS: RegExp[] = [
+  /\b(?:eco[-\s]?friendly|environmentally friendly|ecologically friendly)\b/i,
+  /\bmade from (?:bamboo|soy)\b/i,
+];
+
+const TITLE_STOPWORDS = new Set([
+  "a", "an", "the", "for", "to", "of", "with", "in", "on", "and", "or", "by", "at",
+  "from", "as", "is", "it", "be",
+]);
+
+// \u2500\u2500 Sanitization pipelines \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
+// Common scrub applied to BOTH marketplaces: strip emojis and decorative symbols.
+function stripCommonVisualJunk(value: string) {
+  return String(value || "")
+    .replace(EMOJI_PATTERN, "")
+    .replace(DECORATIVE_SYMBOL_PATTERN, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Amazon: strip every trademark symbol + convert `&` \u2192 "and" (Jan 2025 policy mandates this).
+function sanitizeForAmazonText(value: string) {
+  return stripCommonVisualJunk(value)
+    .replace(/&/g, " and ")
+    .replace(TRADEMARK_AMAZON, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Etsy: KEEP `&` (explicitly allowed in titles), keep \u2122 \u00A9, strip only \u00AE.
+// Etsy lets sellers use commas, pipes (|), parens, hyphens, ampersands in titles.
+function sanitizeForEtsyText(value: string) {
+  return stripCommonVisualJunk(value)
+    .replace(TRADEMARK_ETSY, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// Apply the right pipeline based on marketplace, falling back to common cleanup.
+function sanitizeForMarketplaceText(value: string, marketplace: "generic" | "etsy" | "amazon") {
+  if (marketplace === "amazon") return sanitizeForAmazonText(value);
+  if (marketplace === "etsy") return sanitizeForEtsyText(value);
+  return stripCommonVisualJunk(value);
+}
+
+function sanitizeAmazonTitleChars(value: string) {
+  return value.replace(AMAZON_BANNED_TITLE_CHARS, " ").replace(/\s+/g, " ").trim();
+}
+
+// ALL-CAPS words >3 chars hurt CTR on both Etsy and Amazon. Acronyms \u22643 letters
+// (AI, USA, NYC) are preserved. Apply to both marketplaces.
+function downgradeAllCapsWords(value: string) {
+  return String(value || "")
+    .split(/\s+/)
+    .map((word) => {
+      const letters = word.replace(/[^A-Za-z]/g, "");
+      if (letters.length > 3 && letters === letters.toUpperCase()) {
+        return word.charAt(0) + word.slice(1).toLowerCase();
+      }
+      return word;
+    })
+    .join(" ");
+}
+
+// Amazon Jan 2025 policy: no non-stopword may appear more than twice in a title.
+// Etsy's algorithm penalizes word repetition for "keyword stuffing" but doesn't
+// have a hard 2x rule \u2014 we still surface it because repetition usually means weak copy.
+export function exceedsAmazonWordRepetition(value: unknown) {
+  const words = String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  const counts = new Map<string, number>();
+  for (const word of words) {
+    if (TITLE_STOPWORDS.has(word)) continue;
+    counts.set(word, (counts.get(word) || 0) + 1);
+  }
+  for (const count of counts.values()) {
+    if (count > 2) return true;
+  }
+  return false;
+}
+
+// Detect within-bullet exact word repetition. Conservative: only flags when the
+// SAME word (lowercased, 4+ chars) appears twice in the same bullet. This catches
+// obvious cases like "Humor … Humor" but does NOT false-positive on natural
+// English copy with related stems like "Capture / Captured" or "Memory / Memorable"
+// — those are common in photography/gift copy and shouldn't be rejected.
+//
+// Stem-level repetition ("Humorous … Humor") is handled at the PROMPT layer instead;
+// it's a stylistic preference, not a hard reject, because catching it with regex
+// has too many false positives (e.g. "garden … gardener" is normal in POD copy).
+export function bulletHasWordRepeat(value: unknown) {
+  const text = String(value || "").toLowerCase().replace(/[^a-z\s]/g, " ");
+  const words = text.split(/\s+/).filter((w) => w.length >= 4);
+  if (words.length < 2) return false;
+  const seen = new Map<string, number>();
+  for (const word of words) {
+    seen.set(word, (seen.get(word) || 0) + 1);
+  }
+  for (const count of seen.values()) {
+    if (count >= 2) return true;
+  }
+  return false;
+}
+
+// Marketplace-aware banned-claim check. Medical and promotional claims are blocked
+// on BOTH Etsy and Amazon. Amazon adds eco-friendly/bamboo/soy as also banned.
+export function containsBannedMarketplaceClaim(
+  value: unknown,
+  marketplace: "generic" | "etsy" | "amazon" = "generic",
+) {
+  const text = String(value || "");
+  if (!text) return false;
+  if (MEDICAL_CLAIM_PATTERNS.some((p) => p.test(text))) return true;
+  if (PROMOTIONAL_CLAIM_PATTERNS.some((p) => p.test(text))) return true;
+  if (marketplace === "amazon" && AMAZON_ONLY_BANNED_CLAIM_PATTERNS.some((p) => p.test(text))) return true;
+  return false;
+}
+
+// Backward-compat alias so any existing import path keeps working.
+export function containsBannedAmazonClaim(value: unknown) {
+  return containsBannedMarketplaceClaim(value, "amazon");
+}
 
 const PRODUCT_MISMATCH_PATTERNS: Record<string, RegExp[]> = {
   "t-shirt": [
@@ -39,7 +205,50 @@ function clipToWordBoundary(value: string, maxLength: number) {
   if (normalized.length <= maxLength) return normalized;
   const clipped = normalized.slice(0, maxLength);
   const lastSpace = clipped.lastIndexOf(" ");
-  return normalizeSeoText(lastSpace > 30 ? clipped.slice(0, lastSpace) : clipped);
+  // Proportional threshold: respect word boundaries as long as the cut keeps at least
+  // half the budget. The old fixed `> 30` broke for short caps (Etsy tags at 20 chars
+  // ALWAYS fell through to mid-word clipping, producing "cultivating joy shir"). The
+  // proportional version preserves "cultivating joy" (within 20-char Etsy tag cap) AND
+  // still avoids over-trimming long titles where 30+ chars of headroom matters.
+  const minWordBoundary = Math.max(8, Math.floor(maxLength / 2));
+  return normalizeSeoText(lastSpace >= minWordBoundary ? clipped.slice(0, lastSpace) : clipped);
+}
+
+// For BULLET content specifically: prefer to clip at the last sentence-ending punctuation
+// (.!?) so we never leave a bullet hanging mid-thought like "for a unique, visually".
+// Returns either a complete-sentence prefix or an empty string when no usable sentence
+// boundary exists — callers should DROP empty results rather than emit the truncated fragment.
+function clipBulletToSentenceBoundary(value: string, maxLength: number) {
+  const normalized = normalizeSeoText(value);
+  if (!normalized) return "";
+  if (normalized.length <= maxLength && /[.!?]\s*$/.test(normalized)) {
+    // Already fits AND already ends with a complete sentence. Done.
+    return normalized;
+  }
+
+  // Walk through the candidate text (clipped at maxLength) and find the LAST .!? we can
+  // cut on. We only accept sentence endings that leave ≥ half the budget — anything less
+  // is a stub that can't carry a complete thought (e.g. "Hook:" + 12 chars is useless).
+  const clipped = normalized.length > maxLength ? normalized.slice(0, maxLength) : normalized;
+  const minSentenceBoundary = Math.max(40, Math.floor(maxLength / 2));
+  // Strip trailing whitespace and look for sentence punct, optionally followed by closing quote.
+  const sentenceMatch = clipped.match(/^([\s\S]*?[.!?]["']?)(?:\s|$)/g);
+  if (sentenceMatch && sentenceMatch.length > 0) {
+    // Concatenate matched sentences greedily until adding the next would overflow.
+    let kept = "";
+    for (const sentence of sentenceMatch) {
+      const next = kept ? `${kept}${sentence}` : sentence;
+      if (next.length > maxLength) break;
+      kept = next;
+    }
+    const trimmed = normalizeSeoText(kept);
+    if (trimmed.length >= minSentenceBoundary) return trimmed;
+  }
+
+  // No complete sentence ending in the budget. The model produced a runaway bullet
+  // with no natural break — return empty so the caller drops it. Better to lose one
+  // bullet than ship a truncated fragment to shoppers.
+  return "";
 }
 
 export function containsSeoBrandRisk(value: unknown) {
@@ -108,11 +317,36 @@ function buildPhraseLedNonAmazonTitle(
   return clipToWordBoundary(normalizeSeoText(base), 140);
 }
 
-function sanitizeTagPhrase(value: unknown, maxLength = 48) {
-  return clipToWordBoundary(
-    normalizeSeoText(String(value || "").toLowerCase().replace(/[^a-z0-9\s&-]/g, " ")),
-    maxLength
-  );
+function sanitizeTagPhrase(value: unknown, maxLength = 48, marketplace: "generic" | "etsy" | "amazon" = "generic") {
+  // Etsy tag rules: only ™ and © are permitted as symbols; everything else is stripped.
+  // Ampersand (`&`) is allowed in titles but NOT inside tags. Hyphens and spaces are fine.
+  // Amazon backend search terms are even stricter (single-space-separated alphanumerics).
+  const allowedExtra = marketplace === "etsy" ? "" : marketplace === "amazon" ? "-" : "&-";
+  const filterRegex = new RegExp(`[^a-z0-9\\s${allowedExtra}]`, "g");
+  const normalized = normalizeSeoText(String(value || "").toLowerCase().replace(filterRegex, " "));
+
+  // If the original tag fits the cap, return as-is. No need to clip.
+  if (normalized.length <= maxLength) {
+    if (normalized.split(/\s+/).filter(Boolean).length < 2) return "";
+    return normalized;
+  }
+
+  // Tag is over the cap — try a word-boundary clip. We only KEEP the clip if it
+  // ends ON a word boundary AND retains at least 2 meaningful words. Otherwise we
+  // DROP the tag entirely — a truncation artifact like "gift for photographe" reads
+  // worse to shoppers than having one fewer tag.
+  const clipped = normalized.slice(0, maxLength);
+  const lastSpace = clipped.lastIndexOf(" ");
+  if (lastSpace <= 0) return "";
+
+  const wordBoundaryCut = normalizeSeoText(clipped.slice(0, lastSpace));
+  // Must be: at least 2 words long, and at least 60% of the maxLength budget used
+  // (otherwise the tag is too short to convey shopper intent).
+  const minWordCount = 2;
+  const minLength = Math.max(8, Math.floor(maxLength * 0.6));
+  if (wordBoundaryCut.length < minLength) return "";
+  if (wordBoundaryCut.split(/\s+/).filter(Boolean).length < minWordCount) return "";
+  return wordBoundaryCut;
 }
 
 function normalizePhraseSignature(value: unknown) {
@@ -192,6 +426,18 @@ function normalizeAmazonTitle(title: string, maxLength = 140) {
   }
 
   return clipToWordBoundary(kept.join(" "), maxLength);
+}
+
+function dedupeLeadingRepeatedTitlePhrase(title: string) {
+  const words = normalizeSeoText(title).split(/\s+/).filter(Boolean);
+  for (let span = Math.min(4, Math.floor(words.length / 2)); span >= 1; span -= 1) {
+    const left = words.slice(0, span).join(" ").toLowerCase();
+    const right = words.slice(span, span * 2).join(" ").toLowerCase();
+    if (left && left === right) {
+      return normalizeSeoText([...words.slice(0, span), ...words.slice(span * 2)].join(" "));
+    }
+  }
+  return normalizeSeoText(title);
 }
 
 function isProductTitleToken(token: string) {
@@ -316,7 +562,7 @@ function stripSeoNoise(value: unknown, productType = "") {
   let text = normalizeSeoText(value)
     .replace(/["'`]+/g, "")
     .replace(/[.!?]+$/g, "")
-    .replace(/\b(?:funny|humor|humour|sarcasm|sarcastic|gift|gifts|present|idea|ideas|design|graphic|merch|apparel|unisex|mens|womens|women's|men's)\b/gi, " ")
+    .replace(/\b(?:gift|gifts|present|idea|ideas|design|graphic|merch|apparel|unisex|mens|womens|women's|men's)\b/gi, " ")
     .replace(/\b(?:t[-\s]?shirt|tee|shirt|hoodie|mug|sticker|poster|phone case|hat|cap)\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -327,11 +573,23 @@ function stripSeoNoise(value: unknown, productType = "") {
   return text;
 }
 
+function normalizeBuyerPhraseForListing(value: unknown, productType: string) {
+  const cleaned = stripSeoNoise(value, productType)
+    .replace(/\b(?:gift for|perfect for|ideal for|great for)\b/gi, " ")
+    .replace(/\b(?:shoppers?|buyers?)\b/gi, " ")
+    .replace(/\bpeople who love\b/gi, " ")
+    .replace(/\bfans of\b/gi, " ")
+    .replace(/\s+or\s+.*$/i, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return clipToWordBoundary(cleaned, 42);
+}
+
 function simplifySloganForTitle(slogan: string) {
   const normalized = normalizeSeoText(slogan)
     .replace(/["'`]+/g, "")
     .replace(/[.!?]+$/g, "");
-  const segments = normalized.split(/[:;|]+/).map((segment) => normalizeSeoText(segment)).filter(Boolean);
+  const segments = normalized.split(/[:;|.!?]+/).map((segment) => normalizeSeoText(segment)).filter(Boolean);
   const bestSegment = segments.length > 1
     ? segments.sort((left, right) => Math.abs(left.length - 28) - Math.abs(right.length - 28))[0]
     : normalized;
@@ -354,9 +612,14 @@ function buildBuyerPhrase(params: {
     ...params.buyerIntentPhrases,
   ]);
   const cleaned = candidates
-    .map((candidate) => stripSeoNoise(candidate, params.productType))
-    .filter((candidate) => candidate.length >= 3 && !containsSeoBrandRisk(candidate) && !containsMismatchedProductTerm(candidate, params.productType));
-  return clipToWordBoundary(cleaned[0] || stripSeoNoise(params.niche || params.nicheBranch, params.productType) || "Niche", 42);
+    .map((candidate) => normalizeBuyerPhraseForListing(candidate, params.productType))
+    .filter((candidate) =>
+      candidate.length >= 3 &&
+      !containsSeoBrandRisk(candidate) &&
+      !containsMismatchedProductTerm(candidate, params.productType) &&
+      !/\b(?:enthusiasts?|lovers?|fans?)\b$/i.test(candidate)
+    );
+  return clipToWordBoundary(cleaned[0] || normalizeBuyerPhraseForListing(params.niche || params.nicheBranch, params.productType) || "Niche", 42);
 }
 
 function buildOccasionPhrase(params: {
@@ -380,13 +643,17 @@ function buildOccasionPhrase(params: {
     params.differentiationTitleAngle,
   ].join(" "));
   const buyer = stripSeoNoise(params.buyerPhrase) || params.recipientHint || "them";
+  const buyerLower = buyer.toLowerCase();
   if (combined.includes("retire")) return "Funny Retirement Gift";
   if (combined.includes("birthday")) return `Birthday Gift for ${toTitleCasePhrase(buyer)}`;
   if (combined.includes("christmas") || combined.includes("holiday")) return `Holiday Gift for ${toTitleCasePhrase(buyer)}`;
   if (combined.includes("mom")) return "Gift for Mom";
   if (combined.includes("dad")) return "Gift for Dad";
+  if (/\b(?:lovers?|fans?|readers?|teachers?|nurses?|librarians?|gardeners?|gamers?|parents?|moms?|dads?|grandmas?|grandpas?)\b/.test(buyerLower)) {
+    return `Gift for ${toTitleCasePhrase(buyer)}`;
+  }
   if (params.recipientHint) return `Gift for ${toTitleCasePhrase(params.recipientHint)}`;
-  return `Gift for ${toTitleCasePhrase(buyer)}`;
+  return "";
 }
 
 function titleWordCount(value: string) {
@@ -398,6 +665,13 @@ function appendTitlePart(base: string, part: string, separator = ", ") {
   if (!cleanPart) return base;
   if (normalizePhraseSignature(base).includes(normalizePhraseSignature(cleanPart))) return base;
   return `${base}${separator}${cleanPart}`;
+}
+
+function trimDanglingTitleTail(value: string) {
+  return normalizeSeoText(value)
+    .replace(/(?:,|\s)+(?:gift for|for|with)\s*$/i, "")
+    .replace(/(?:,|\s)+$/g, "")
+    .trim();
 }
 
 function buildMarketplaceNativeTitle(params: {
@@ -421,22 +695,30 @@ function buildMarketplaceNativeTitle(params: {
       sloganSignature.includes(buyerSignature) ||
       buyerSignature.includes(sloganSignature) ||
       (countSharedSeoTokens(buyerTitle, sloganTitle) >= 2 && computeSeoTokenOverlap(buyerTitle, sloganTitle) >= 0.5);
-    base = [buyerTitle, sloganAlreadyCovered ? "" : sloganTitle, productTitle]
-      .filter(Boolean)
-      .join(" ");
-    base = appendTitlePart(base, occasionTitle);
-    return normalizeAmazonTitle(base, 110);
+    const amazonLeadParts = sloganTitle && sloganTitle.length <= 42
+      ? [sloganTitle, buyerTitle, productTitle]
+      : [buyerTitle, sloganAlreadyCovered ? "" : sloganTitle, productTitle];
+    base = amazonLeadParts.filter(Boolean).join(" ");
+    if (normalizePhraseSignature(occasionTitle) && !/\bgift idea\b/i.test(occasionTitle)) {
+      base = appendTitlePart(base, occasionTitle);
+    }
+    return trimDanglingTitleTail(normalizeAmazonTitle(base, 110));
   }
 
   const first = sloganTitle || buyerTitle;
   base = titleMentionsProductType(first, productTitle) ? first : `${first} ${productTitle}`;
-  base = appendTitlePart(base, buyerSignature && normalizePhraseSignature(base).includes(buyerSignature) ? occasionTitle : `${buyerTitle} ${occasionTitle}`);
+  const nonEmptyOccasion = normalizePhraseSignature(occasionTitle);
+  if (nonEmptyOccasion) {
+    base = appendTitlePart(base, buyerSignature && normalizePhraseSignature(base).includes(buyerSignature) ? occasionTitle : `${buyerTitle} ${occasionTitle}`);
+  } else if (!buyerSignature || !normalizePhraseSignature(base).includes(buyerSignature)) {
+    base = appendTitlePart(base, buyerTitle);
+  }
   const maxLength = params.marketplace === "etsy" ? 120 : 140;
   let title = normalizeAmazonTitle(base, maxLength);
   if (params.marketplace === "etsy" && titleWordCount(title) > 15) {
-    title = normalizeAmazonTitle(`${first} ${productTitle}, ${occasionTitle}`, maxLength);
+    title = normalizeAmazonTitle(nonEmptyOccasion ? `${first} ${productTitle}, ${occasionTitle}` : `${first} ${productTitle}`, maxLength);
   }
-  return title;
+  return trimDanglingTitleTail(title);
 }
 
 function looksRoboticMarketplaceTitle(title: string) {
@@ -444,6 +726,7 @@ function looksRoboticMarketplaceTitle(title: string) {
   const lower = normalized.toLowerCase();
   return (
     !normalized ||
+    isLikelyGarbageSeoSourceText(normalized) ||
     /^unisex\s+(?:t[-\s]?shirt|tee|shirt)\s+for\b/.test(lower) ||
     /\bgift shirt\b/.test(lower) ||
     /\b(?:apparel merch|trendy design|search-ready)\b/.test(lower) ||
@@ -454,12 +737,21 @@ function looksRoboticMarketplaceTitle(title: string) {
 function looksGenericSeoCopy(value: string) {
   const lower = normalizeSeoText(value).toLowerCase();
   if (!lower) return true;
-  return /\b(?:this hilarious|perfect gift|crafted from|comfortable high-quality|search-ready|trendy design|generic merch|premium quality fabric|soft ring-spun|made from cotton|dishwasher safe|machine washable)\b/.test(lower);
+  return (
+    isLikelyGarbageSeoSourceText(lower) ||
+    /\b(?:this hilarious|perfect gift|crafted from|comfortable high-quality|search-ready|trendy design|generic merch|premium quality fabric|soft ring-spun|made from cotton|dishwasher safe|machine washable|identity cue clear at a glance)\b/.test(lower) ||
+    /\bbuilt for .+ shoppers around the visible\b/.test(lower) ||
+    /\b(?:humorous|funny)\s+for\s+.+\b/.test(lower) ||
+    /\b(?:strong fit for|works well as gift for|shaped for)\b/.test(lower) ||
+    /\bvisible text hook\b/.test(lower) ||
+    /\bbuyers with\b/.test(lower) ||
+    /\bproduct-correct\b/.test(lower)
+  );
 }
 
 function looksGenericSeoTag(value: string) {
   const lower = normalizeSeoText(value).toLowerCase();
-  return /\b(?:gift shirt|trendy design|apparel merch|generic merch|search-ready)\b/.test(lower);
+  return isLikelyGarbageSeoSourceText(lower) || /\b(?:gift shirt|trendy design|apparel merch|generic merch|search-ready)\b/.test(lower);
 }
 
 export function normalizeSeoContentForListing(
@@ -481,6 +773,9 @@ export function normalizeSeoContentForListing(
     compositionLayout?: string;
     visualColors?: string[];
     visionBuyerSignal?: string;
+    visionAudience?: string;
+    visionGiftRecipient?: string;
+    visionToneHook?: string;
     buyerTruth?: string;
     humorMechanism?: string;
     purchaseReason?: string;
@@ -503,35 +798,25 @@ export function normalizeSeoContentForListing(
   }
 ) {
   const niche = clipToWordBoundary(context.niche || context.nicheBranch || "apparel", 72);
-  const nicheBranch = clipToWordBoundary(context.nicheBranch || context.niche || niche, 72);
   const productType = clipToWordBoundary(context.productType || "Apparel", 32);
   const slogan = clipToWordBoundary(context.slogan || niche, 72);
-  const style = clipToWordBoundary(context.style || "graphic", 28);
-  const buyerPersona = clipToWordBoundary(context.buyerPersona || "product buyer", 50);
-  const emotionalHook = clipToWordBoundary(context.emotionalHook || "wearable niche identity", 100);
-  const giftingIntent = normalizeSeoText(context.giftingIntent || "");
-  const primaryAngle = clipToWordBoundary(context.primaryAngle || "identity", 32);
-  const visualDescription = clipToWordBoundary(context.visualDescription || "", 120);
-  const creativeDirection = clipToWordBoundary(context.creativeDirection || "", 120);
-  const compositionLayout = clipToWordBoundary(context.compositionLayout || "", 80);
-  const visualColors = dedupePhrases(Array.isArray(context.visualColors) ? context.visualColors : []).slice(0, 4);
-  const visionBuyerSignal = clipToWordBoundary(context.visionBuyerSignal || "", 120);
-  const buyerTruth = clipToWordBoundary(context.buyerTruth || "", 130);
-  const purchaseReason = clipToWordBoundary(context.purchaseReason || "", 140);
-  const differentiationRole = clipToWordBoundary(context.differentiationRole || "", 70);
-  const differentiationTitleAngle = clipToWordBoundary(context.differentiationTitleAngle || differentiationRole, 64);
-  const recipientHint = extractBuyerRecipientHint(buyerPersona);
-  const buyerIntentPhrases = dedupePhrases(Array.isArray(context.buyerIntentPhrases) ? context.buyerIntentPhrases : []).slice(0, 6);
-  const secondaryPhrases = dedupePhrases(Array.isArray(context.secondaryPhrases) ? context.secondaryPhrases : []).slice(0, 6);
-  const recipientPhrases = dedupePhrases(Array.isArray(context.recipientPhrases) ? context.recipientPhrases : []).slice(0, 6);
-  const stylePhrases = dedupePhrases(Array.isArray(context.stylePhrases) ? context.stylePhrases : []).slice(0, 4);
-  const differentiationPhrases = dedupePhrases(Array.isArray(context.differentiationPhrases) ? context.differentiationPhrases : []).slice(0, 6);
-  const buyerIntentSummary = clipToWordBoundary(context.buyerIntentSummary || "", 220);
   const avoidPhrases = dedupePhrases(Array.isArray(context.avoidPhrases) ? context.avoidPhrases : []).slice(0, 6);
   const marketplace = context.marketplace || "generic";
   const tagCap = Math.max(1, Number(context.tagCap || (marketplace === "etsy" ? 13 : 10)));
   const tagMaxLength = marketplace === "etsy" ? 20 : 48;
-  const titleMaxLength = marketplace === "amazon" ? 110 : 140;
+  // Amazon Seller Central Apparel: titles capped at 125 chars (mobile shows ~80, so the
+  // model is told to front-load there). Etsy: 140 chars hard cap, ~45-55 chars visible.
+  const titleMaxLength = marketplace === "amazon" ? 125 : 140;
+  // Amazon Seller Central description: 2000 chars plain text. Etsy: 1500 chars.
+  const descriptionMaxLength = marketplace === "amazon" ? 1900 : 1500;
+  // Bullets are capped at 185 chars across all marketplaces so the Printify publish-time
+  // validator (which enforces 190 chars max — see seoOverrides.ts BULLET_MAX_LENGTH) never
+  // rejects a draft we generated. The 5-char buffer absorbs any post-normalization
+  // expansions (apostrophe normalization, ampersand → " and " for Amazon, etc.).
+  // Amazon Apparel technically allows up to 255 chars per bullet, but Printify's own
+  // queue gate enforces 190, so 185 is the effective limit. A9 only indexes the first
+  // 1,000 bytes total across all 5 bullets anyway, so 185×5 = 925 chars fits the index budget.
+  const bulletMaxLength = 185;
   const duplicateTitleSignatures = new Set(
     [...(context.duplicateSignals?.titleSignatures || []), ...(context.siblingTitleSignatures || [])]
       .map((item) => normalizePhraseSignature(item))
@@ -543,158 +828,109 @@ export function normalizeSeoContentForListing(
       .filter(Boolean)
   );
 
-  const siblingTitleSignatures = [...duplicateTitleSignatures];
-  const buyerPhrase = buildBuyerPhrase({
-    niche,
-    nicheBranch,
-    buyerPersona,
-    buyerIntentPhrases,
-    recipientPhrases,
-    productType,
-  });
-  const occasionPhrase = buildOccasionPhrase({
-    buyerPhrase,
-    niche,
-    nicheBranch,
-    purchaseReason,
-    buyerTruth,
-    recipientHint,
-    recipientPhrases,
-    buyerIntentPhrases,
-    differentiationTitleAngle,
-  });
-  const nativeTitle = buildMarketplaceNativeTitle({
-    marketplace,
-    productType,
-    slogan,
-    buyerPhrase,
-    occasionPhrase,
-    differentiationTitleAngle,
-  });
-
   let title = normalizeSeoText(seoContent?.title);
-  const titleNeedsFormula =
+  // Common cleanup that applies to BOTH Etsy and Amazon: strip emojis, decorative
+  // symbols (★♥), trademark symbols per marketplace rules, and downgrade ALL-CAPS
+  // words (Etsy: hurts CTR; Amazon: explicit policy). The ampersand handling diverges:
+  // Amazon converts `&` → "and" (Jan 2025 mandatory), Etsy leaves it alone.
+  title = sanitizeForMarketplaceText(title, marketplace);
+  title = downgradeAllCapsWords(title);
+  if (marketplace === "amazon") {
+    title = sanitizeAmazonTitleChars(title);
+  }
+  title = normalizeAmazonTitle(title, titleMaxLength);
+  if (marketplace === "amazon") {
+    title = compressAmazonTitleSegments(title, titleMaxLength);
+  }
+  title = dedupeLeadingRepeatedTitlePhrase(title);
+  title = trimDanglingTitleTail(title);
+  if (
     looksRoboticMarketplaceTitle(title) ||
     containsSeoBrandRisk(title) ||
     containsMismatchedProductTerm(title, productType) ||
     duplicateTitleSignatures.has(normalizePhraseSignature(title)) ||
-    isNearDuplicateTitle(title, siblingTitleSignatures) ||
+    isNearDuplicateTitle(title, [...duplicateTitleSignatures]) ||
     !titleMentionsProductType(title, productType) ||
-    (marketplace === "etsy" && titleWordCount(title) > 18);
-
-  title = titleNeedsFormula ? nativeTitle : normalizeAmazonTitle(title, titleMaxLength);
-  if (marketplace === "amazon") {
-    title = compressAmazonTitleSegments(title, titleMaxLength);
+    (marketplace === "etsy" && titleWordCount(title) > 18) ||
+    (marketplace === "amazon" && exceedsAmazonWordRepetition(title)) ||
+    // Medical claims and overt promo blocked on both marketplaces. Amazon adds
+    // eco-friendly/bamboo/soy via the marketplace param.
+    containsBannedMarketplaceClaim(title, marketplace)
+  ) {
+    title = "";
   }
-  if (looksRoboticMarketplaceTitle(title) || containsSeoBrandRisk(title) || containsMismatchedProductTerm(title, productType)) {
-    title = nativeTitle;
-  }
-  if (isNearDuplicateTitle(title, siblingTitleSignatures)) {
-    title = buildMarketplaceNativeTitle({
-      marketplace,
-      productType,
-      slogan,
-      buyerPhrase,
-      occasionPhrase: differentiationTitleAngle || occasionPhrase,
-      differentiationTitleAngle,
-    });
-  }
-
-  const visualCopy = clipToWordBoundary(
-    visualDescription ||
-      creativeDirection ||
-      compositionLayout ||
-      visionBuyerSignal ||
-      `${style.toLowerCase()} artwork`,
-    180,
-  );
-  const buyerCopy = clipToWordBoundary(
-    buyerTruth || visionBuyerSignal || buyerIntentSummary || emotionalHook || purchaseReason,
-    190,
-  );
-  const colorCopy = visualColors.length > 0 ? ` with ${visualColors.join(", ")} colors` : "";
-  const deterministicDescription = marketplace === "etsy"
-    ? `For ${buyerPhrase.toLowerCase()} shoppers, this ${productType.toLowerCase()} features "${slogan}" in a ${visualCopy}${colorCopy}. The design is built around ${buyerCopy.toLowerCase()}, so it feels specific instead of generic. It works as ${occasionPhrase.toLowerCase()} while still reading like something someone would actually use or wear. The listing angle stays focused on the artwork, the buyer identity, and the visible text.`
-    : `This ${productType.toLowerCase()} is built for ${buyerPhrase.toLowerCase()} shoppers around the visible "${slogan}" design. The artwork uses ${visualCopy}${colorCopy} to make the joke or identity cue clear at a glance. It fits ${occasionPhrase.toLowerCase()} without relying on generic trend wording.`;
 
   let description = normalizeSeoText(seoContent?.description);
-  if (description.length < 80 || looksGenericSeoCopy(description) || containsSeoBrandRisk(description) || containsMismatchedProductTerm(description, productType)) {
-    description = deterministicDescription;
+  if (marketplace === "amazon" || marketplace === "etsy") {
+    description = sanitizeForMarketplaceText(description, marketplace);
+    // Strip HTML from descriptions on both marketplaces:
+    //   Amazon: HTML deprecated in description field since July 2021.
+    //   Etsy: HTML not supported through the Printify API publish path either.
+    description = description.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  }
+  if (
+    description.length < 110 ||
+    looksGenericSeoCopy(description) ||
+    containsSeoBrandRisk(description) ||
+    containsMismatchedProductTerm(description, productType) ||
+    // Both marketplaces reject medical claims (Etsy: delisting; Amazon: auto-flag).
+    containsBannedMarketplaceClaim(description, marketplace)
+  ) {
+    description = "";
   } else if (!/[.!?]$/.test(description)) {
     description = `${description}.`;
   }
-  description = clipToWordBoundary(description, marketplace === "etsy" ? 1500 : 900);
+  description = clipToWordBoundary(description, descriptionMaxLength);
 
   const aiBullets = Array.isArray(seoContent?.bullet_points)
     ? seoContent.bullet_points
-        .map((item) => clipToWordBoundary(item as string, 190))
-        .filter((item) => item && !looksGenericSeoCopy(item) && !containsSeoBrandRisk(item) && !containsMismatchedProductTerm(item, productType))
+        .map((item) => {
+          let text = String(item || "");
+          // Bullets get the same emoji/symbol/trademark cleanup as title for both marketplaces.
+          // Amazon additionally strips Jan 2025 banned chars and runs the ALL-CAPS downgrade
+          // because Amazon's automated scanner explicitly rejects them.
+          text = sanitizeForMarketplaceText(text, marketplace);
+          text = downgradeAllCapsWords(text);
+          if (marketplace === "amazon") {
+            text = text.replace(AMAZON_BANNED_TITLE_CHARS, " ").replace(/\s+/g, " ").trim();
+          }
+          // CRITICAL: use sentence-boundary clipping for bullets, not word-boundary.
+          // Earlier word-boundary clipping at 185 chars left bullets hanging mid-thought
+          // ("for a unique, visually" with nothing after). The sentence-boundary clipper
+          // returns "" when no complete sentence fits in the budget, so the filter below
+          // drops it instead of shipping a truncated fragment to shoppers.
+          return clipBulletToSentenceBoundary(text, bulletMaxLength);
+        })
+        .filter((item) =>
+          item &&
+          !looksGenericSeoCopy(item) &&
+          !containsSeoBrandRisk(item) &&
+          !containsMismatchedProductTerm(item, productType) &&
+          !(slogan && /\b(?:no text|wordless)\b/i.test(item)) &&
+          // Only filter bullets containing specific verifiable fabric/fit claims.
+          // Common retail words ("comfortable", "soft", "breathable") are allowed.
+          !/\b(?:fits true to size|regular fit|classic fit|soft cotton|high-quality fabric|100%\s*cotton|moisture[\s-]?wicking|machine washable)\b/i.test(item) &&
+          !containsBannedMarketplaceClaim(item, marketplace) &&
+          // After sentence-boundary clipping, every kept bullet must end with .!? (or ".'/!'/?'"
+          // for quoted endings). Anything else is a fragment slipping through the clipper
+          // and would read as half-finished — drop it.
+          /[.!?]["']?\s*$/.test(item)
+          // NOTE: do NOT hard-filter bullets for within-bullet word repetition. Real
+          // marketplace copy legitimately repeats words when it quotes the slogan
+          // ("Candid Moments Slogan — The 'My Mom's Best Candid Moments' text…")
+          // or doubles up keywords for SEO ("gift for moms … thoughtful mom gift").
+          // The prompt rule discourages stylistic doubles like "Humorous Humor",
+          // but the hard filter caused too many false positives. Keep as advice, not policy.
+        )
     : [];
-  const fallbackBullets = [
-    `Features "${slogan}" as the main visible text hook`,
-    `Designed for ${buyerPhrase.toLowerCase()} buyers with ${occasionPhrase.toLowerCase()} intent`,
-    visualCopy ? `Artwork focus: ${visualCopy}` : "",
-    buyerCopy ? `Buyer angle: ${buyerCopy}` : "",
-    differentiationRole ? `Product angle: ${differentiationRole}` : "",
-    visionBuyerSignal ? `Visual signal: ${visionBuyerSignal}` : "",
-    `${simplifyProductTypeForTitle(productType)} listing copy is kept product-correct and marketplace-specific`,
-  ].filter(Boolean);
-  const bullet_points = dedupePhrases([...aiBullets, ...fallbackBullets]).slice(0, 5);
+  const bullet_points = dedupePhrases(aiBullets).slice(0, 5);
 
-  {
-    const fillerPool = [
-      `Clear ${simplifyProductTypeForTitle(productType).toLowerCase()} listing for ${buyerPhrase.toLowerCase()} shoppers`,
-      `Uses the exact "${slogan}" line without adding unrelated copy`,
-      `Specific gift and identity angle instead of broad trend wording`,
-      `Visual direction stays tied to the artwork and buyer context`,
-    ];
-    let fillerIdx = 0;
-    while (bullet_points.length < 5) {
-      bullet_points.push(clipToWordBoundary(fillerPool[fillerIdx % fillerPool.length], 190));
-      fillerIdx++;
-    }
-  }
-
-  const productTitle = simplifyProductTypeForTitle(productType).toLowerCase();
-  const sloganShort = simplifySloganForTitle(slogan).toLowerCase();
-  const buyerLower = buyerPhrase.toLowerCase();
-  const occasionLower = occasionPhrase.toLowerCase();
   const aiTags = Array.isArray(seoContent?.tags) ? seoContent.tags : [];
-  const fallbackTags = [
-    `${buyerLower} ${productTitle}`,
-    `${sloganShort} ${productTitle}`,
-    sloganShort,
-    buyerLower,
-    occasionLower,
-    `${buyerLower} gift`,
-    recipientHint ? `gift for ${recipientHint}` : "",
-    recipientHint ? `${recipientHint} gift` : "",
-    `${stripSeoNoise(nicheBranch, productType).toLowerCase()} ${productTitle}`,
-    `${stripSeoNoise(niche, productType).toLowerCase()} ${productTitle}`,
-    buyerTruth,
-    visionBuyerSignal,
-    visualDescription,
-    creativeDirection,
-    compositionLayout,
-    `${style} ${productTitle}`,
-    ...visualColors.map((color) => `${color} ${productTitle}`),
-    differentiationTitleAngle,
-    ...differentiationPhrases,
-    ...recipientPhrases,
-    ...stylePhrases,
-    ...buyerIntentPhrases,
-    ...secondaryPhrases,
-    `${primaryAngle} ${productTitle}`,
-    `${productTitle} gift`,
-    `funny ${productTitle}`,
-    `retro ${productTitle}`,
-    `graphic ${productTitle}`,
-  ];
 
   const tags: string[] = [];
   const seenTags = new Set<string>();
-  for (const rawTag of [...aiTags, ...fallbackTags]) {
-    const tag = sanitizeTagPhrase(rawTag, tagMaxLength);
+  for (const rawTag of aiTags) {
+    const tag = sanitizeTagPhrase(rawTag, tagMaxLength, marketplace);
     const signature = normalizePhraseSignature(tag);
     if (!tag || !signature) continue;
     if (looksGenericSeoTag(tag)) continue;
@@ -706,34 +942,6 @@ export function normalizeSeoContentForListing(
     seenTags.add(signature);
     tags.push(tag);
     if (tags.length >= tagCap) break;
-  }
-
-  const finalTagFillers = [
-    `${buyerLower} gift`,
-    `${buyerLower} ${productTitle}`,
-    `${sloganShort} ${productTitle}`,
-    `${productTitle} for ${recipientHint || buyerLower}`,
-    `${style} ${productTitle}`,
-    `${primaryAngle} ${productTitle}`,
-    `${productTitle} design`,
-    `${productTitle} idea`,
-  ];
-
-  let fallbackIndex = 0;
-  while (tags.length < tagCap && fallbackIndex < finalTagFillers.length * 3) {
-    const filler = finalTagFillers[fallbackIndex % finalTagFillers.length];
-    fallbackIndex++;
-    const tag = sanitizeTagPhrase(filler, tagMaxLength);
-    const signature = normalizePhraseSignature(tag);
-    if (!tag || !signature) continue;
-    if (looksGenericSeoTag(tag)) continue;
-    if (containsSeoBrandRisk(tag) || containsMismatchedProductTerm(tag, productType)) continue;
-    if (duplicateTagSignatures.has(signature)) continue;
-    if (avoidPhrases.some((phrase) => normalizePhraseSignature(phrase) === signature)) continue;
-    if (seenTags.has(signature)) continue;
-    if (marketplace === "etsy" && tag.length > 20) continue;
-    seenTags.add(signature);
-    tags.push(tag);
   }
 
   return { title, description, bullet_points, tags };

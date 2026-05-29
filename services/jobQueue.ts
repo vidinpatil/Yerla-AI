@@ -103,10 +103,21 @@ export class JobQueue {
       console.error('[JOB_QUEUE] Error processing next job:', e);
       const message = e instanceof Error ? e.message : String(e);
       if (this.currentJobId !== null) {
-        await this.updateJobStatus(this.currentJobId, JobStatus.ERROR, message || "Unexpected queue failure");
+        try {
+          await this.updateJobStatus(this.currentJobId, JobStatus.ERROR, message || "Unexpected queue failure");
+        } catch (statusErr) {
+          // Don't let a status-update failure prevent the queue from continuing —
+          // critical for the "50 jobs queued, one fails, others must keep going" path.
+          console.error('[JOB_QUEUE] Failed to mark errored job; continuing anyway:', statusErr);
+        }
       }
       this.currentJobId = null;
       this.isProcessing = false;
+      // CRITICAL: after an unexpected error, still try the next PENDING job. Without
+      // this, a single rogue throw inside the worker would stall the entire queue and
+      // jobs 4-50 would never run. The worker's own try/catch in processPublishJob
+      // should handle most failures gracefully, but this is the safety net.
+      this.processNext();
     }
   }
 

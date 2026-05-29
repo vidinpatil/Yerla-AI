@@ -7,9 +7,29 @@ import { getConceptPresentation } from "../../utils/marketUi";
 import {
   getImageQualityPresentation,
   getPublishStepLabel,
+  getPreviewSurfaceStyle,
   getThumbUrl,
-  previewSurfaceStyle,
+  type GalleryPreviewSurfaceMode,
 } from "./galleryHelpers";
+
+function jobHasSuccessfulPrintifyDraft(job: PrintifyJob) {
+  const templateResults = Array.isArray(job.template_results)
+    ? job.template_results
+    : (() => {
+        try {
+          const parsed = JSON.parse(String(job.template_results || "[]"));
+          return Array.isArray(parsed) ? parsed : [];
+        } catch {
+          return [];
+        }
+      })();
+
+  if (templateResults.some((result: any) => String(result?.status || "") === "success" && String(result?.product_id || "").trim())) {
+    return true;
+  }
+
+  return job.status === "complete" && Boolean(String(job.printify_product_id || "").trim());
+}
 
 type GalleryApprovedGridProps = {
   designs: Design[];
@@ -17,6 +37,7 @@ type GalleryApprovedGridProps = {
   publishingIds: Set<number>;
   printifyConfig: PrintifyConfigState | null;
   modeTimers: Record<string, number>;
+  previewSurfaceModes: Record<number, GalleryPreviewSurfaceMode>;
   onSelectDesign: (design: Design) => void;
   onDownloadDesign: (design: Design) => void;
   onOpenPublishPreflight: (design: Design) => void;
@@ -28,17 +49,34 @@ export function GalleryApprovedGrid({
   publishingIds,
   printifyConfig,
   modeTimers,
+  previewSurfaceModes,
   onSelectDesign,
   onDownloadDesign,
   onOpenPublishPreflight,
 }: GalleryApprovedGridProps) {
   const [previewModes, setPreviewModes] = React.useState<Record<number, "thumb" | "raw" | "failed">>({});
+  // Track which design images have finished decoding. Without this, the inline
+  // `style={{ opacity: 0 }}` was being reapplied on every parent re-render —
+  // SSE events refresh the gallery often, so each refresh re-faded every image
+  // from 0 → 1, producing the visible "blink" the user reported. Driving
+  // opacity from React state means once an image has loaded, opacity stays 1
+  // across re-renders.
+  const [loadedDesignIds, setLoadedDesignIds] = React.useState<Set<number>>(() => new Set());
+  const markDesignLoaded = React.useCallback((designId: number) => {
+    setLoadedDesignIds((prev) => {
+      if (prev.has(designId)) return prev;
+      const next = new Set(prev);
+      next.add(designId);
+      return next;
+    });
+  }, []);
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
         {designs.map((design) => {
           const job = printifyJobs.find((item) => item.design_id === design.id);
+          const isPublishedToPrintify = printifyJobs.some((item) => item.design_id === design.id && jobHasSuccessfulPrintifyDraft(item));
           const isPublishing = publishingIds.has(design.id);
           const designState = getConceptPresentation(Number(design.brief_score || 0), design.trademark_risk);
           const imageQuality = getImageQualityPresentation(design);
@@ -54,22 +92,23 @@ export function GalleryApprovedGrid({
               onClick={() => onSelectDesign(design)}
               className={`glass rounded-3xl overflow-hidden group flex flex-col cursor-pointer border transition-all hover:ring-2 ${designState.cardClass}`}
             >
-              <div className="aspect-square relative flex-shrink-0 flex items-center justify-center" style={previewSurfaceStyle}>
+              <div
+                className="aspect-square relative flex-shrink-0 flex items-center justify-center"
+                style={getPreviewSurfaceStyle(previewSurfaceModes[design.id] || "grey")}
+              >
                 {previewMode !== "failed" ? (
                   <img
                     src={previewSrc}
                     loading="lazy"
                     className="w-full h-full object-contain transition-opacity duration-300"
-                    onLoad={(event) => {
-                      event.currentTarget.style.opacity = "1";
-                    }}
+                    onLoad={() => markDesignLoaded(design.id)}
                     onError={() => {
                       setPreviewModes((prev) => ({
                         ...prev,
                         [design.id]: previewMode === "thumb" && design.image_url ? "raw" : "failed",
                       }));
                     }}
-                    style={{ opacity: 0 }}
+                    style={{ opacity: loadedDesignIds.has(design.id) ? 1 : 0 }}
                     referrerPolicy="no-referrer"
                   />
                 ) : (
@@ -115,7 +154,7 @@ export function GalleryApprovedGrid({
 
                 <div className="mt-auto" onClick={(event) => event.stopPropagation()}>
                   {(() => {
-                    if (job?.status === "complete") {
+                    if (isPublishedToPrintify) {
                       return (
                         <div className="flex items-center gap-1.5 text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 p-2 rounded-lg">
                           <CheckCircle size={11} /> Published to Printify
@@ -129,7 +168,7 @@ export function GalleryApprovedGrid({
                           onClick={() => onOpenPublishPreflight(design)}
                           whileTap={{ scale: 0.94 }}
                           whileHover={{ scale: 1.02 }}
-                          transition={{ type: "spring", stiffness: 500, damping: 20 }}
+                          transition={{ type: "spring", stiffness: 500, damping: 30 }}
                           className="w-full py-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-red-400 text-[10px] font-bold rounded-lg transition-all flex items-center justify-center gap-1"
                         >
                           {timerValue > 0 ? (

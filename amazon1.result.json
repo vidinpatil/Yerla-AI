@@ -1,0 +1,83 @@
+{
+  "designId": 4265,
+  "templateId": 7,
+  "templateName": "s",
+  "storeId": 1,
+  "marketplace": "amazon",
+  "productType": "Unisex T-Shirt",
+  "seo": {
+    "title": "Definitely Human Goose Shirt with Funny Not A Goose Disguise Graphic, Ironic Animal Humor Unisex T-Shirt",
+    "description": "For humorous animal art fans, the 'DEFINITELY NOT A GOOSE Definitely Human' tee delivers a dose of ironic fun with its clever disguise. This unisex t-shirt showcases a witty cartoon distressed graphic, prominently featuring a sophisticated goose attempting to blend in with humanity. Our avian friend is expertly rendered wearing stylish sunglasses, a crisp collared shirt, and a smart tie, embodying the ultimate animal in disguise. The distinctive visible text, \"DEFINITELY NOT A GOOSE Definitely Human,\" is strategically placed above and below the central character, making the ironic humor unmistakable. This engaging design, highlighted in a vibrant palette of white, black, and orange, ensures a striking visual impact that captures attention and sparks smiles. It is the perfect piece of funny animal disguise apparel for anyone who loves clever visual gags and enjoys expressing their unique sense of humor through their wardrobe. Whether you are seeking a standout casual graphic tee for yourself or searching for an memorable birthday gift or holiday present for a friend or family member, this shirt provides an ideal blend of wit and style for those who appreciate ironic animal art and a good laugh. Its playful yet understated charm makes it a versatile addition to any collection of humorous apparel, inviting compliments and fostering conversations wherever you go.",
+    "bullet_points": [
+      "Perfect for Humorous Animal Art Fans – Express your love for witty and ironic humor with this graphic tee, designed for those who appreciate a clever visual gag and unique apparel.",
+      "Thoughtful Birthday or Holiday Gift – Surprise friends and family who enjoy ironic animal humor with this casual graphic tee, an excellent present for any special occasion.",
+      "Cartoon Distressed Graphic Style – Enjoy the playful aesthetic of this white, black, and orange cartoon design, featuring a central character and text for a visually striking appeal.",
+      "Distinctive Ironic Humor Apparel – Stand out from the crowd with this unique goose in disguise tee, offering a fresh take on funny animal art that brings smiles."
+    ],
+    "tags": [
+      "witty bird in shades",
+      "goofy bird costume top",
+      "mens ladies comical top",
+      "gag gift for friend",
+      "sarcastic creature clothing",
+      "cartoon bird outfit",
+      "holiday present him her",
+      "unique character artwork",
+      "clever critter message",
+      "casual everyday wear"
+    ]
+  },
+  "intentPack": {
+    "primaryPhrase": "definitely human goose shirt",
+    "secondaryPhrases": [
+      "funny not a goose tee",
+      "goose in disguise graphic",
+      "animal with id badge humor",
+      "ironic animal humor apparel",
+      "DEFINITELY NOT A GOOSE Definitely Human",
+      "ironic humor",
+      "central character with text above and below"
+    ],
+    "buyerIntentPhrases": [
+      "definitely human goose shirt",
+      "funny not a goose tee",
+      "goose in disguise graphic",
+      "animal with id badge humor",
+      "ironic animal humor apparel",
+      "ironic humor",
+      "humorous animal art fans",
+      "funny animal disguise apparel"
+    ],
+    "recipientPhrases": [
+      "humorous animal art fans",
+      "ironic humor"
+    ],
+    "stylePhrases": [
+      "cartoon distressed graphic",
+      "goose in sunglasses, shirt, and tie",
+      "white",
+      "black",
+      "orange",
+      "central character with text above and below"
+    ],
+    "buyerIntentSummary": "ironic humor | humorous animal art fans | funny animal disguise apparel | DEFINITELY NOT A GOOSE Definitely Human",
+    "listingAngleSummary": "image-led Unisex T-Shirt | ironic humor",
+    "marketSignals": [],
+    "avoidPhrases": [
+      "Capybara wearing goggles holding… 202605121942",
+      "give me similar type of 2026051403f02 (1)",
+      "approved design 3737 edited (2)"
+    ],
+    "duplicateSignals": {
+      "recentTitles": [],
+      "recentSlogans": [
+        "Capybara wearing goggles holding… 202605121942",
+        "give me similar type of 2026051403f02 (1)",
+        "approved design 3737 edited (2)"
+      ],
+      "titleSignatures": [],
+      "tagSignatures": [],
+      "overusedTags": []
+    }
+  }
+}

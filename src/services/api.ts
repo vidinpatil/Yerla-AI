@@ -34,6 +34,16 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+function createTimeoutSignal(timeoutMs: number) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return undefined;
+  const controller = new AbortController();
+  const timeoutHandle = window.setTimeout(() => controller.abort(new Error(`Request timed out after ${Math.ceil(timeoutMs / 1000)}s`)), timeoutMs);
+  return {
+    signal: controller.signal,
+    clear: () => window.clearTimeout(timeoutHandle),
+  };
+}
+
 function withQuery(url: string, params: Record<string, string | number | null | undefined>) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -93,10 +103,31 @@ export async function getPrintifyPreflight(designId: number, options?: { storeId
 }
 
 export async function getPrintifySeoPreview(designId: number, options?: { storeId?: number | null; templateId?: number | null }): Promise<SeoPreview> {
-  return fetchJson<SeoPreview>(withQuery(`/api/printify/seo-preview/${designId}`, {
-    storeId: options?.storeId || "",
-    templateId: options?.templateId || "",
-  }));
+  // Client deadline = 200s. The server's own outer budget for an SEO preview
+  // is 300s (4 models × 2 raw+repair attempts × ~30s per attempt, plus vision).
+  // The OLD client value of 65s was shorter than even a 2-model fallback path,
+  // which caused the UI to show "SEO preview timed out" while the server was
+  // still actively producing a real result. 200s sits comfortably inside the
+  // server's 300s ceiling so the client only aborts if the server itself has
+  // truly stalled, not when it's mid-fallback. Pick a higher value here only
+  // if you also raise the server-side outerTimeoutMs in serviceSeo.ts; pick
+  // lower only if you have already trimmed the model list down to 1-2.
+  const timeout = createTimeoutSignal(200000);
+  try {
+    return await fetchJson<SeoPreview>(withQuery(`/api/printify/seo-preview/${designId}`, {
+      storeId: options?.storeId || "",
+      templateId: options?.templateId || "",
+    }), {
+      signal: timeout?.signal,
+    });
+  } catch (error: any) {
+    if (error?.name === "AbortError" || /timed out after/i.test(String(error?.message || error))) {
+      throw new Error("SEO preview timed out. Retry later or switch to another model.");
+    }
+    throw error;
+  } finally {
+    timeout?.clear();
+  }
 }
 
 export async function retryPrintifyJob(jobId: number): Promise<{ success: boolean; retryJobId: number }> {

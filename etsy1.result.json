@@ -1,0 +1,87 @@
+{
+  "designId": 4101,
+  "templateId": 7,
+  "templateName": "s",
+  "storeId": 1,
+  "marketplace": "etsy",
+  "productType": "Unisex T-Shirt",
+  "seo": {
+    "title": "Raccoon Clutter Consultant Shirt Funny Habits Graphic Tee Vintage Sunset Animal Gift",
+    "description": "Finally, a tee that understands your unique organizational philosophy! This 'Certified Clutter Consultant' t-shirt features a charming vintage raccoon illustration, complete with a retro sunset palette of red-orange, black, and beige. It's the perfect ironic clutter humor statement for anyone who embraces their habits with a wink and a smile. Imagine the laughs when you show up in this funny raccoon clutter graphic tee, proving that even organized chaos has its own brand of expert certification. This vintage raccoon art piece is more than just clothing; it's a badge of honor for the delightfully disorganized, making it an ideal gift for friends who appreciate a good laugh and a touch of retro charm. Wear your expertise with pride!",
+    "bullet_points": [
+      "Features a vintage distressed illustration of a central raccoon framed with the exact visible slogan: \"don't Judge MY Habits, I'M A Certified Clutter Consultant.\"",
+      "Perfect for clutter humor fans and anyone who identifies as a 'Certified Clutter Consultant' with a funny, ironic twist.",
+      "Makes a thoughtful birthday gift or holiday present for friends and family who appreciate vintage animal art and witty graphic tees.",
+      "Boasts a retro aesthetic with a distinct color palette of red-orange, black, and beige, evoking a vintage sunset vibe.",
+      "This casual graphic tee is ideal for everyday wear, celebrating your unique habits with a humorous and stylish statement."
+    ],
+    "tags": [
+      "raccoon clutter",
+      "funny habits tee",
+      "vintage raccoon art",
+      "certified clutter",
+      "retro sunset design",
+      "ironic humor gift",
+      "clutter consultant",
+      "animal graphic tee",
+      "funny raccoon gift",
+      "gift for them",
+      "birthday present",
+      "holiday gift idea",
+      "casual outfit"
+    ]
+  },
+  "intentPack": {
+    "primaryPhrase": "raccoon clutter consultant shirt",
+    "secondaryPhrases": [
+      "funny habits graphic tee",
+      "vintage raccoon art",
+      "certified clutter gift",
+      "retro sunset animal design",
+      "Ironic clutter humor",
+      "Raccoon certified clutter consultant",
+      "Central raccoon, framed, with text"
+    ],
+    "buyerIntentPhrases": [
+      "raccoon clutter consultant shirt",
+      "funny habits graphic tee",
+      "vintage raccoon art",
+      "certified clutter gift",
+      "retro sunset animal design",
+      "Ironic clutter humor",
+      "Clutter humor fans",
+      "Funny raccoon clutter"
+    ],
+    "recipientPhrases": [
+      "Clutter humor fans",
+      "Ironic clutter humor"
+    ],
+    "stylePhrases": [
+      "Vintage distressed illustration",
+      "Raccoon certified clutter consultant",
+      "red-orange",
+      "black",
+      "beige",
+      "Central raccoon, framed, with text"
+    ],
+    "buyerIntentSummary": "Ironic clutter humor | Clutter humor fans | Funny raccoon clutter | Raccoon certified clutter consultant",
+    "listingAngleSummary": "image-led Unisex T-Shirt | Ironic clutter humor",
+    "marketSignals": [],
+    "avoidPhrases": [
+      "Capybara wearing goggles holding… 202605121942",
+      "give me similar type of 2026051403f02 (1)",
+      "approved design 3010 edited (2)"
+    ],
+    "duplicateSignals": {
+      "recentTitles": [],
+      "recentSlogans": [
+        "Capybara wearing goggles holding… 202605121942",
+        "give me similar type of 2026051403f02 (1)",
+        "approved design 3010 edited (2)"
+      ],
+      "titleSignatures": [],
+      "tagSignatures": [],
+      "overusedTags": []
+    }
+  }
+}
